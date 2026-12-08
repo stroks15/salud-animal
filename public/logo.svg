@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Clínica Veterinaria Salud Animal">
+  <defs>
+    <path id="arc-top" d="M 100,100 m -72,0 a 72,72 0 1,1 144,0 a 72,72 0 1,1 -144,0" fill="none"/>
+    <path id="arc-bottom" d="M 100,100 m -58,0 a 58,58 0 1,0 116,0 a 58,58 0 1,0 -116,0" fill="none"/>
+  </defs>
+  <circle cx="100" cy="100" r="96" fill="#ffffff"/>
+  <circle cx="100" cy="100" r="96" fill="none" stroke="#1D4ED8" stroke-width="7"/>
+  <circle cx="100" cy="100" r="86" fill="none" stroke="#93C5FD" stroke-width="1.5"/>
+  <text fill="#1D4ED8" font-family="Arial, Helvetica, sans-serif" font-size="16.5" font-weight="bold" letter-spacing="2.5">
+    <textPath href="#arc-top" startOffset="25%" text-anchor="middle">CLÍNICA VETERINARIA</textPath>
+  </text>
+  <text fill="#1D4ED8" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="bold" letter-spacing="1.8">
+    <textPath href="#arc-bottom" startOffset="75%" text-anchor="middle">SALUD ANIMAL 24 HRS</textPath>
+  </text>
+  <!-- Huella: almohadilla + 4 dedos -->
+  <g fill="#1D4ED8">
+    <ellipse cx="100" cy="118" rx="26" ry="20"/>
+    <ellipse cx="66" cy="88" rx="9" ry="12" transform="rotate(-18 66 88)"/>
+    <ellipse cx="88" cy="76" rx="9" ry="13" transform="rotate(-6 88 76)"/>
+    <ellipse cx="112" cy="76" rx="9" ry="13" transform="rotate(6 112 76)"/>
+    <ellipse cx="134" cy="88" rx="9" ry="12" transform="rotate(18 134 88)"/>
+  </g>
+  <g fill="#ffffff">
+    <circle cx="100" cy="112" r="7"/>
+    <circle cx="100" cy="124" r="4.5"/>
+  </g>
+</svg>

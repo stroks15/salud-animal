@@ -1,0 +1,176 @@
+import { supabase } from '../supabaseClient';
+
+export interface UserSession {
+  username: string;
+  name: string;
+  role: 'Administrador' | 'Veterinario' | 'Recepcion';
+  roleLabel: string;
+}
+
+export interface DemoCredential {
+  role: 'Administrador' | 'Veterinario' | 'Recepcion';
+  username: string;
+  email: string;
+  pass: string;
+  name: string;
+  roleLabel: string;
+}
+
+// Acceso demo de Salud Animal (Carlos = admin, Luis = recepción).
+// Es solo para probar la app sin backend. Para uso real, conecta Supabase
+// Auth y desactiva el demo con VITE_DEMO_LOGIN=false (ver README.md).
+export const DEMO_LOGIN_ENABLED =
+  (import.meta as any).env?.VITE_DEMO_LOGIN !== 'false';
+
+const DEMO_USERS: DemoCredential[] = [
+  {
+    role: 'Administrador',
+    username: 'Carlos',
+    email: 'carlos@salud-animal.mx',
+    pass: 'SaludAnimal123',
+    name: 'Carlos',
+    roleLabel: 'Administrador General'
+  },
+  {
+    role: 'Recepcion',
+    username: 'Luis',
+    email: 'luis@salud-animal.mx',
+    pass: 'SaludAnimal123',
+    name: 'Luis',
+    roleLabel: 'Recepción'
+  },
+  {
+    role: 'Veterinario',
+    username: 'Veterinario',
+    email: 'veterinario@salud-animal.mx',
+    pass: 'SaludAnimal123',
+    name: 'Veterinario',
+    roleLabel: 'Médico Veterinario'
+  }
+];
+
+function findDemoUser(login: string, pass: string): DemoCredential | null {
+  if (!DEMO_LOGIN_ENABLED) return null;
+  const clean = (login || '').trim().toLowerCase();
+  return (
+    DEMO_USERS.find(
+      (u) =>
+        (u.username.toLowerCase() === clean || u.email.toLowerCase() === clean) &&
+        u.pass === pass
+    ) || null
+  );
+}
+
+function roleFromMetadata(
+  metadata: Record<string, unknown>,
+  email: string
+): 'Administrador' | 'Veterinario' | 'Recepcion' {
+  const rawRole = String(metadata.role || '').toLowerCase();
+  const userPrefix = email.split('@')[0].toLowerCase();
+
+  if (rawRole.includes('admin') || rawRole === 'administrador') {
+    return 'Administrador';
+  } else if (rawRole.includes('vet') || rawRole === 'veterinario') {
+    return 'Veterinario';
+  } else if (rawRole.includes('recep') || rawRole === 'recepcion') {
+    return 'Recepcion';
+  } else if (userPrefix.startsWith('admin') || userPrefix === 'admin') {
+    return 'Administrador';
+  } else if (userPrefix.startsWith('vet') || userPrefix === 'veterinario') {
+    return 'Veterinario';
+  } else if (userPrefix.startsWith('recep') || userPrefix === 'recepcion') {
+    return 'Recepcion';
+  } else {
+    return 'Administrador';
+  }
+}
+
+function roleLabelFor(role: 'Administrador' | 'Veterinario' | 'Recepcion'): string {
+  return role === 'Administrador'
+    ? 'Administrador General'
+    : role === 'Veterinario'
+      ? 'Médico Veterinario'
+      : 'Recepción';
+}
+
+export async function authenticateUser(email: string, pass: string): Promise<UserSession | null> {
+  const cleanEmail = (email || '').trim();
+  const cleanPass = (pass || '').trim();
+
+  if (!cleanEmail || !cleanPass) return null;
+
+  // 1) Cuentas demo locales (funcionan sin Supabase).
+  const demo = findDemoUser(cleanEmail, cleanPass);
+  if (demo) {
+    return {
+      username: demo.email,
+      name: demo.name,
+      role: demo.role,
+      roleLabel: demo.roleLabel
+    };
+  }
+
+  // 2) Autenticación con Supabase Auth cuando está configurado (o mockeado
+  // en tests). Sin Supabase, el cliente placeholder rechaza y se devuelve null.
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password: cleanPass
+    });
+
+    if (error || !data?.user) {
+      return null;
+    }
+
+    const metadata = data.user.user_metadata || {};
+    const role = roleFromMetadata(metadata, cleanEmail);
+    const roleLabel =
+      (metadata.roleLabel as string) || roleLabelFor(role);
+
+    return {
+      username: data.user.email || cleanEmail,
+      name:
+        (metadata.full_name as string) ||
+        (metadata.nombre as string) ||
+        (metadata.name as string) ||
+        cleanEmail,
+      role,
+      roleLabel
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+export function getDemoCredentials(): DemoCredential[] {
+  return DEMO_USERS;
+}
+
+const STORAGE_KEY = 'salud-animal_user_session';
+
+export function saveUserSession(session: UserSession): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  } catch (err) {
+    console.warn('No se pudo guardar la sesión de usuario:', err);
+  }
+}
+
+export function loadSavedUserSession(): UserSession | null {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved ? JSON.parse(saved) : null;
+  } catch (err) {
+    console.warn('Error leyendo la sesión guardada:', err);
+    return null;
+  }
+}
+
+export function clearUserSession(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    supabase.auth.signOut().catch(() => {});
+  } catch (err) {
+    console.warn('Error borrando la sesión guardada:', err);
+  }
+}
