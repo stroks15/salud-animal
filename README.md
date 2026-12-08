@@ -51,8 +51,12 @@ npm test         # pruebas unitarias (Vitest)
 
 ## Conectar Supabase (opcional, para datos reales)
 
-1. Crea un proyecto en Supabase y crea las tablas/vistas del esquema en
-   `docs/esquema-tablas-y-vistas-sql.md` (tablas `salud_animal_*`).
+1. Crea un proyecto en Supabase y corre el script en
+   `docs/esquema-supabase-salud-animal.sql` en el SQL Editor (crea las 15
+   tablas `salud_animal_*`, las 12 vistas, el bucket de Storage y los datos
+   semilla ficticios). El documento viejo
+   `docs/esquema-tablas-y-vistas-sql.md` es el esquema argentino original y
+   está obsoleto: no lo uses.
 2. Copia `.env.example` a `.env` y pon tus valores:
    `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
 3. Crea los usuarios en Supabase Auth con `user_metadata.role` en
