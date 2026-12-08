@@ -236,3 +236,71 @@ export function parseN8nInvoiceResponse(data: any): Partial<SupplierBill> {
     items
   };
 }
+
+/**
+ * Mensaje de WhatsApp normalizado desde un webhook de Evolution API.
+ */
+export interface EvolutionWebhookMessage {
+  /** JID del chat (ej. "525512345678@s.whatsapp.net"). */
+  remoteJid: string;
+  /** true si el mensaje lo envió la propia clínica. */
+  fromMe: boolean;
+  /** Texto del mensaje. */
+  text: string;
+  /** Timestamp del mensaje (segundos o milisegundos, tal como lo envía Evolution). */
+  timestamp: number;
+  /** Id del mensaje en WhatsApp. */
+  messageId: string;
+}
+
+/**
+ * Normaliza el payload de un webhook de Evolution API (evento
+ * messages.upsert) a un mensaje de texto. Devuelve null si el payload no
+ * trae un mensaje de texto válido (sin remoteJid, sin texto, o con otro
+ * tipo de contenido como imagen/audio sin texto).
+ *
+ * Forma esperada del payload:
+ * {
+ *   event: 'messages.upsert',
+ *   data: {
+ *     key: { remoteJid, fromMe, id },
+ *     message: { conversation } | { extendedTextMessage: { text } },
+ *     messageTimestamp
+ *   }
+ * }
+ */
+export function parseEvolutionWebhookMessage(payload: any): EvolutionWebhookMessage | null {
+  if (!payload || typeof payload !== 'object') return null;
+
+  const data = payload.data ?? payload;
+  if (!data || typeof data !== 'object') return null;
+
+  const key = data.key;
+  const message = data.message;
+  if (!key || typeof key !== 'object' || !key.remoteJid) return null;
+  if (!message || typeof message !== 'object') return null;
+
+  let text: unknown = null;
+  if (typeof message.conversation === 'string' && message.conversation.trim()) {
+    text = message.conversation;
+  } else if (
+    message.extendedTextMessage &&
+    typeof message.extendedTextMessage.text === 'string' &&
+    message.extendedTextMessage.text.trim()
+  ) {
+    text = message.extendedTextMessage.text;
+  }
+
+  if (!text || typeof text !== 'string' || !text.trim()) return null;
+
+  const rawTimestamp = data.messageTimestamp ?? data.timestamp ?? 0;
+  const timestamp = Number(rawTimestamp);
+
+  return {
+    remoteJid: String(key.remoteJid),
+    fromMe: Boolean(key.fromMe),
+    text: text.trim(),
+    timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+    messageId: String(key.id ?? ''),
+  };
+}

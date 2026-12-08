@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { 
   sendInvoiceWebhook, 
   INVOICE_WEBHOOK_URL,
-  parseN8nInvoiceResponse 
+  parseN8nInvoiceResponse,
+  parseEvolutionWebhookMessage
 } from './webhookService';
 import { SupplierBill } from '../types';
 
@@ -197,6 +198,68 @@ describe('webhookService', () => {
     expect(parseN8nInvoiceResponse('')).toEqual({});
     expect(parseN8nInvoiceResponse({})).toEqual({});
     expect(parseN8nInvoiceResponse([])).toEqual({});
+  });
+
+  describe('parseEvolutionWebhookMessage', () => {
+    const basePayload = {
+      event: 'messages.upsert',
+      instance: 'Salud Animal',
+      data: {
+        key: { remoteJid: '525512345678@s.whatsapp.net', fromMe: false, id: 'MSG-1' },
+        pushName: 'Carlos',
+        message: { conversation: 'Hola, quiero una cita para Firulais' },
+        messageTimestamp: 1765200000
+      }
+    };
+
+    it('normaliza un payload messages.upsert con conversation', () => {
+      const parsed = parseEvolutionWebhookMessage(basePayload);
+      expect(parsed).toEqual({
+        remoteJid: '525512345678@s.whatsapp.net',
+        fromMe: false,
+        text: 'Hola, quiero una cita para Firulais',
+        timestamp: 1765200000,
+        messageId: 'MSG-1'
+      });
+    });
+
+    it('lee el texto de extendedTextMessage cuando no hay conversation', () => {
+      const payload = {
+        event: 'messages.upsert',
+        data: {
+          key: { remoteJid: '525512345678@s.whatsapp.net', fromMe: true, id: 'MSG-2' },
+          message: { extendedTextMessage: { text: 'Confirmado, te esperamos' } },
+          messageTimestamp: '1765200100'
+        }
+      };
+      const parsed = parseEvolutionWebhookMessage(payload);
+      expect(parsed).toEqual({
+        remoteJid: '525512345678@s.whatsapp.net',
+        fromMe: true,
+        text: 'Confirmado, te esperamos',
+        timestamp: 1765200100,
+        messageId: 'MSG-2'
+      });
+    });
+
+    it('devuelve null si el payload no trae texto (imagen sin caption)', () => {
+      const payload = {
+        event: 'messages.upsert',
+        data: {
+          key: { remoteJid: '525512345678@s.whatsapp.net', fromMe: false, id: 'MSG-3' },
+          message: { imageMessage: { caption: '' } },
+          messageTimestamp: 1765200000
+        }
+      };
+      expect(parseEvolutionWebhookMessage(payload)).toBeNull();
+    });
+
+    it('devuelve null si falta remoteJid o el payload es inválido', () => {
+      expect(parseEvolutionWebhookMessage(null)).toBeNull();
+      expect(parseEvolutionWebhookMessage({})).toBeNull();
+      expect(parseEvolutionWebhookMessage({ data: { message: { conversation: 'hola' } } })).toBeNull();
+      expect(parseEvolutionWebhookMessage({ data: { key: { remoteJid: '5255@s.whatsapp.net' } } })).toBeNull();
+    });
   });
 });
 

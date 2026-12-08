@@ -104,3 +104,74 @@ quedaron fuera del repositorio. Tampoco se suben los `.env` ni `dist/`.
 - `src/data/` — datos demo ficticios (`importedVeterinaryData.ts`) y
   semillas de cobros, gastos, facturas y pagos (`mockData.ts`).
 - `docs/` — documentación del sistema original (referencia).
+
+## WhatsApp Web y bot
+
+### Arquitectura real
+
+- **Bandeja propia con Evolution API:** la app muestra los chats de WhatsApp
+  del número de la clínica a través de Evolution API (v2 / Baileys).
+  `web.whatsapp.com` **no se puede incrustar** en la app (WhatsApp lo bloquea),
+  por eso la bandeja es propia y no un iframe de WhatsApp Web.
+- **Bot de reglas en el cliente:** `whatsappBotService` responde
+  automáticamente (saludos, agendar cita, urgencias) mientras la app está
+  abierta. Cuando la app está cerrada, el bot no responde.
+- **Sincronización en ambos sentidos:**
+  - **WhatsApp → Agenda:** cuando el bot completa una reserva, `App.tsx`
+    crea la cita en la Agenda (`handleBotBookingComplete`) con origen
+    `whatsapp` y estado confirmado; si detecta una urgencia, crea una cita
+    urgente para hoy en el próximo hueco libre (`handleBotUrgentDetected`).
+  - **Agenda → WhatsApp:** cuando una cita de origen `whatsapp` se confirma,
+    se cancela o se reagenda desde la Agenda (o se elimina), la app avisa al
+    tutor por WhatsApp con `notifyAppointmentChange`
+    (`src/domain/services/whatsappSyncService.ts`). Solo se notifica a citas
+    con origen `whatsapp`, para no spamear a tutores cuyas citas no se
+    gestionaron por ese canal.
+- **Webhook parseado:** `parseEvolutionWebhookMessage` en
+  `src/domain/services/webhookService.ts` normaliza el payload de Evolution
+  API (evento `messages.upsert`) a `{ remoteJid, fromMe, text, timestamp,
+  messageId }`. Es la pieza que usaría un servidor para recibir mensajes en
+  tiempo real (ver Pendientes).
+
+### Cómo conectar el número
+
+Variables de entorno (ver `.env.example`):
+
+```env
+VITE_EVOLUTION_API_URL=https://tu-servidor-evolution:8080
+VITE_EVOLUTION_API_KEY=tu-api-key
+VITE_EVOLUTION_INSTANCE=Salud Animal
+```
+
+Pasos:
+
+1. Levanta (o contrata) un servidor con Evolution API v2 y crea la
+   instancia `Salud Animal`.
+2. Pon las tres variables en el `.env` y arranca la app.
+3. En el módulo **WhatsApp**, pulsa **Generar QR** y escanea el código con
+   el WhatsApp del número de la clínica (igual que al vincular WhatsApp Web).
+4. Cuando el estado pase a **Conectado**, la bandeja muestra los chats y el
+   bot empieza a responder mientras la app esté abierta.
+
+### Qué se sincroniza en ambos sentidos
+
+| Dirección | Qué |
+|---|---|
+| WhatsApp → Agenda | Reservas completadas por el bot (cita confirmada, origen `whatsapp`) |
+| WhatsApp → Agenda | Urgencias detectadas (cita urgente hoy, o mañana 08:00 si no hay hueco) |
+| Agenda → WhatsApp | Confirmación, cancelación y reagendado de citas de origen `whatsapp` |
+| Agenda → WhatsApp | Eliminación de una cita de origen `whatsapp` (aviso de cancelación) |
+
+### Pendientes
+
+- **Bot 24/7:** requiere un servidor Evolution corriendo de forma permanente
+  y un webhook apuntando a un endpoint que use
+  `parseEvolutionWebhookMessage` para procesar los mensajes entrantes. El
+  hospedaje de ese servidor lo decide Edgar.
+- **La app no envía mensajes si Evolution no está configurado:** sin
+  `VITE_EVOLUTION_API_URL` y `VITE_EVOLUTION_API_KEY`, las notificaciones de
+  cambio de cita se omiten en silencio (no bloquean la Agenda ni lanzan
+  errores).
+- El origen (`source`) y el teléfono de WhatsApp (`whatsappPhone`) de las
+  citas viven por ahora solo en la app: la tabla de Supabase
+  `salud_animal_turnos_clinica` no tiene columnas para ellos todavía.
