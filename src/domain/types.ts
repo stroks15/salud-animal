@@ -108,6 +108,10 @@ export interface MedicalAppointment {
   reason: string;
   status: MedicalAppointmentStatus;
   notes?: string;
+  /** Origen de la cita: creada desde la página/agenda o por el bot de WhatsApp. */
+  source?: 'whatsapp' | 'pagina';
+  /** Teléfono de WhatsApp del tutor (normalizado, solo dígitos con código MX 52). */
+  whatsappPhone?: string;
 }
 
 export interface GroomingService {

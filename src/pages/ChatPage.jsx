@@ -25,6 +25,7 @@ import {
   Phone, 
   Download, 
   AlertTriangle,
+  Bot,
   MessageSquare,
   Volume2,
   FileCheck,
@@ -37,6 +38,13 @@ import {
 } from 'lucide-react';
 
 import { evolutionService } from '../services/evolutionService';
+import {
+  loadBotConfig,
+  saveBotConfig,
+  processBotMessage,
+  createBotSession,
+  DEFAULT_BOT_CONFIG,
+} from '../domain/services/whatsappBotService';
 import { formatChatTimestamp, extractMessageContent, resolveChatDisplayName, extractPhoneFromChat, getChatAvatarUrl } from '../utils/chatFormat';
 import { findClientForPhone, normalizePhoneForMatching } from '../utils/phoneMatcher';
 
@@ -94,10 +102,119 @@ const DEMO_CHATS = [
   }
 ];
 
+// --- Persistencia local del bot de WhatsApp y de los chats urgentes ---
+const BOT_PROCESSED_STORAGE_KEY = 'salud_animal_whatsapp_bot_processed';
+const URGENT_CHATS_STORAGE_KEY = 'salud_animal_whatsapp_urgent_chats';
+
+/** Ids `remoteJid:msgId` ya procesados por el bot (sessionStorage: no se re-responde al recargar). */
+function readProcessedBotIds() {
+  try {
+    const raw = sessionStorage.getItem(BOT_PROCESSED_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistProcessedBotIds(set) {
+  try {
+    const arr = Array.from(set).slice(-500);
+    sessionStorage.setItem(BOT_PROCESSED_STORAGE_KEY, JSON.stringify(arr));
+  } catch {
+    // sessionStorage no disponible o lleno: el bot sigue funcionando en memoria.
+  }
+}
+
+/** Mapa remoteJid -> { reason, at } de chats marcados como urgentes. */
+function readUrgentChats() {
+  try {
+    const raw = localStorage.getItem(URGENT_CHATS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistUrgentChats(map) {
+  try {
+    localStorage.setItem(URGENT_CHATS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // localStorage no disponible: la marca vive solo en memoria.
+  }
+}
+
+/** Fecha local actual en formato YYYY-MM-DD (para el contexto del bot). */
+function getLocalToday() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function cloneBotConfig(config) {
+  try {
+    return JSON.parse(JSON.stringify(config || DEFAULT_BOT_CONFIG));
+  } catch {
+    return { ...(config || DEFAULT_BOT_CONFIG), messages: { ...((config || {}).messages || {}) } };
+  }
+}
+
+// Campos editables de mensajes del bot. `altKeys` cubre variantes de nombre
+// por si el motor del bot usa otra clave canónica: al guardar se escribe en
+// la clave que ya exista en la configuración (o en la principal si no hay ninguna).
+const BOT_MESSAGE_FIELDS = [
+  { key: 'greeting', altKeys: ['welcome'], label: 'Saludo / Bienvenida', placeholder: 'Hola, gracias por escribir a Salud Animal...' },
+  { key: 'askPet', altKeys: ['askPetName'], label: 'Preguntar mascota', placeholder: '¿Cómo se llama tu mascota?' },
+  { key: 'askReason', altKeys: ['askMotive'], label: 'Preguntar motivo', placeholder: '¿Cuál es el motivo de la cita?' },
+  { key: 'askDate', altKeys: [], label: 'Preguntar fecha', placeholder: '¿Para qué fecha quieres la cita?' },
+  { key: 'askTime', altKeys: [], label: 'Preguntar hora', placeholder: '¿A qué hora te acomoda?' },
+  { key: 'busySlot', altKeys: ['slotBusy'], label: 'Horario ocupado', placeholder: 'Ese horario ya está ocupado...' },
+  { key: 'confirmation', altKeys: ['confirmBooking'], label: 'Confirmación de cita', placeholder: '¿Confirmas la cita para...?' },
+  { key: 'bookingCreated', altKeys: ['appointmentCreated'], label: 'Cita creada', placeholder: '¡Listo! Tu cita quedó agendada...' },
+  { key: 'urgent', altKeys: ['urgency'], label: 'Mensaje de urgencia', placeholder: 'Entendemos que es una urgencia...' },
+  { key: 'hours', altKeys: ['openingHours'], label: 'Horarios de atención', placeholder: 'Nuestro horario de atención es...' },
+  { key: 'services', altKeys: [], label: 'Servicios', placeholder: 'Estos son nuestros servicios...' },
+  { key: 'prices', altKeys: [], label: 'Precios', placeholder: 'Nuestros precios son...' },
+  { key: 'location', altKeys: ['address'], label: 'Ubicación', placeholder: 'Nos encontramos en...' },
+  { key: 'defaultReply', altKeys: ['fallback', 'default'], label: 'Respuesta por defecto', placeholder: 'Gracias por tu mensaje...' },
+  { key: 'unknownPet', altKeys: [], label: 'Mascota no registrada', placeholder: 'No encontré a tu mascota en nuestros registros...' },
+];
+
+function getBotMessage(config, field) {
+  const messages = config?.messages || {};
+  if (typeof messages[field.key] === 'string') return messages[field.key];
+  for (const alt of field.altKeys || []) {
+    if (typeof messages[alt] === 'string') return messages[alt];
+  }
+  return '';
+}
+
+function resolveBotMessageKey(config, field) {
+  const messages = config?.messages || {};
+  if (field.key in messages) return field.key;
+  for (const alt of field.altKeys || []) {
+    if (alt in messages) return alt;
+  }
+  return field.key;
+}
+
+function getBotUrgencyKeywords(config) {
+  const list = config?.urgencyKeywords ?? config?.urgentKeywords ?? [];
+  return Array.isArray(list) ? list : [];
+}
+
+function resolveBotKeywordsKey(config) {
+  if (config && 'urgencyKeywords' in config) return 'urgencyKeywords';
+  if (config && 'urgentKeywords' in config) return 'urgentKeywords';
+  return 'urgencyKeywords';
+}
+
 /**
- * @param {{ patientsList?: any[], onOpenPatientProfile?: (client: any) => void }} props
+ * @param {{ patientsList?: any[], onOpenPatientProfile?: (client: any) => void, medicalAppointments?: import('../domain/types').MedicalAppointment[], onBotBookingComplete?: ((booking: any, chat: any) => void) | null, onBotUrgentDetected?: ((chat: any, matchedKeywords: string[]) => void) | null, canConfigureBot?: boolean, readOnly?: boolean }} props
  */
-export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatientProfile }) => {
+export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatientProfile, medicalAppointments = /** @type {import('../domain/types').MedicalAppointment[]} */ ([]), onBotBookingComplete = null, onBotUrgentDetected = null, canConfigureBot = false, readOnly = false }) => {
   // Estado de configuración y conexión
   const [config, setConfig] = useState(() => evolutionService.getConfig());
   const [connectionState, setConnectionState] = useState(() => {
@@ -123,7 +240,28 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
   // Filtros y Búsqueda
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState('todos'); // 'todos' | 'clientes' | 'no_leidos'
+  const [activeFilter, setActiveFilter] = useState('todos'); // 'todos' | 'clientes' | 'no_leidos' | 'urgentes'
+
+  // Bot de WhatsApp: configuración, sesiones por chat y mensajes ya procesados
+  const [botConfig, setBotConfig] = useState(() => {
+    try {
+      return loadBotConfig() || DEFAULT_BOT_CONFIG;
+    } catch (err) {
+      console.warn('No se pudo cargar la configuración del bot:', err);
+      return DEFAULT_BOT_CONFIG;
+    }
+  });
+  const botSessionsRef = useRef(new Map());
+  const processedBotMessagesRef = useRef(new Set(readProcessedBotIds()));
+  const botProcessingRef = useRef(false);
+
+  // Chats marcados como urgentes (localStorage: remoteJid -> { reason, at })
+  const [urgentChats, setUrgentChats] = useState(() => readUrgentChats());
+
+  // Modal de configuración del bot (solo Administrador)
+  const [showBotConfigModal, setShowBotConfigModal] = useState(false);
+  const [botConfigDraft, setBotConfigDraft] = useState(null);
+  const [botConfigSavedMsg, setBotConfigSavedMsg] = useState('');
 
   // Input de Mensaje
   const [messageText, setMessageText] = useState('');
@@ -292,6 +430,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     if (connectionState !== 'open') return;
     const interval = setInterval(() => {
       loadChats();
+      processUnreadChatsRef.current?.();
     }, 5000);
     return () => clearInterval(interval);
   }, [loadChats, connectionState]);
@@ -340,6 +479,157 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     return { primaryJid, altJid };
   }, [chats]);
 
+  // --- Motor del bot de WhatsApp ---
+  const markChatUrgent = useCallback((remoteJid, reason) => {
+    if (!remoteJid) return;
+    setUrgentChats(prev => {
+      const next = {
+        ...prev,
+        [remoteJid]: { reason: reason || 'Urgencia detectada por el bot', at: new Date().toISOString() },
+      };
+      persistUrgentChats(next);
+      return next;
+    });
+  }, []);
+
+  const unmarkChatUrgent = useCallback((remoteJid) => {
+    if (!remoteJid) return;
+    setUrgentChats(prev => {
+      if (!prev[remoteJid]) return prev;
+      const next = { ...prev };
+      delete next[remoteJid];
+      persistUrgentChats(next);
+      return next;
+    });
+  }, []);
+
+  /**
+   * Revisa los chats con mensajes no leídos y deja que el bot responda los
+   * mensajes entrantes nuevos. Nunca responde a mensajes propios (fromMe) ni
+   * a mensajes ya procesados. Un fallo del bot nunca rompe la bandeja.
+   */
+  const processUnreadChats = useCallback(async () => {
+    if (botProcessingRef.current) return;
+    if (!botConfig?.enabled) return;
+    if (connectionState !== 'open' || !config.apiUrl || !config.apiKey) return;
+    const unreadChats = chats.filter(c => (c.unreadCount || 0) > 0).slice(0, 5);
+    if (unreadChats.length === 0) return;
+
+    botProcessingRef.current = true;
+    try {
+      for (const chat of unreadChats) {
+        const remoteJid = chat.remoteJid || chat.id;
+        if (!remoteJid) continue;
+        try {
+          const { primaryJid, altJid } = getJidsForChat(chat);
+          const fetched = await evolutionService.fetchMessages(primaryJid, 1, 10, altJid);
+          const incoming = (Array.isArray(fetched) ? fetched : [])
+            .filter(m => !m.key?.fromMe)
+            .sort((a, b) => (a.messageTimestamp || 0) - (b.messageTimestamp || 0));
+
+          for (const msg of incoming) {
+            const msgId = msg.key?.id || msg.id;
+            if (!msgId) continue;
+            const processedKey = `${remoteJid}:${msgId}`;
+            if (processedBotMessagesRef.current.has(processedKey)) continue;
+
+            const text = extractMessageContent(msg.message);
+            if (!text || !text.trim()) {
+              // Mensaje sin texto (imagen, audio o documento): el bot no lo
+              // procesa, pero se marca para no revisarlo en cada ciclo.
+              processedBotMessagesRef.current.add(processedKey);
+              persistProcessedBotIds(processedBotMessagesRef.current);
+              continue;
+            }
+
+            try {
+              const session = botSessionsRef.current.get(remoteJid) || createBotSession();
+              const result = processBotMessage(text, session, {
+                config: botConfig,
+                appointments: medicalAppointments,
+                patients: patientsList,
+                today: getLocalToday(),
+              });
+              const nextSession = result?.session || session;
+              if (result?.completedBooking) {
+                // Cita completada: la conversación vuelve a empezar limpia.
+                botSessionsRef.current.delete(remoteJid);
+              } else {
+                botSessionsRef.current.set(remoteJid, nextSession);
+              }
+
+              if (result?.isUrgent) {
+                const keywords = Array.isArray(result.matchedKeywords) ? result.matchedKeywords : [];
+                markChatUrgent(
+                  remoteJid,
+                  keywords.length > 0
+                    ? `Palabras detectadas: ${keywords.join(', ')}`
+                    : 'Urgencia detectada por el bot'
+                );
+                if (onBotUrgentDetected) onBotUrgentDetected(chat, keywords);
+              }
+
+              if (result?.reply) {
+                try {
+                  const cleanNumber = extractPhoneFromChat(chat) || chat.rawNum || remoteJid.replace(/\D/g, '');
+                  const target = remoteJid.endsWith('@g.us') ? remoteJid : (cleanNumber || remoteJid);
+                  await evolutionService.sendTextMessage(target, result.reply);
+                } catch (sendErr) {
+                  console.warn('El bot no pudo enviar la respuesta:', sendErr);
+                }
+              }
+
+              if (result?.completedBooking && onBotBookingComplete) {
+                onBotBookingComplete(result.completedBooking, chat);
+              }
+            } catch (botErr) {
+              console.warn('Error del bot procesando mensaje:', botErr);
+            } finally {
+              // Se marca como procesado aunque falle, para no re-responder
+              // el mismo mensaje en cada ciclo de polling.
+              processedBotMessagesRef.current.add(processedKey);
+              persistProcessedBotIds(processedBotMessagesRef.current);
+            }
+          }
+        } catch (chatErr) {
+          console.warn('Error del bot revisando chat:', remoteJid, chatErr);
+        }
+      }
+    } finally {
+      botProcessingRef.current = false;
+    }
+  }, [botConfig, chats, config.apiUrl, config.apiKey, connectionState, getJidsForChat, markChatUrgent, medicalAppointments, patientsList, onBotBookingComplete, onBotUrgentDetected]);
+
+  // Ref con la última versión del motor del bot: los intervalos de polling
+  // existentes lo invocan sin reiniciarse cuando cambia su identidad.
+  const processUnreadChatsRef = useRef(null);
+  processUnreadChatsRef.current = processUnreadChats;
+
+  const openBotConfigModal = () => {
+    try {
+      const fresh = loadBotConfig() || DEFAULT_BOT_CONFIG;
+      setBotConfig(fresh);
+      setBotConfigDraft(cloneBotConfig(fresh));
+    } catch (err) {
+      console.warn('No se pudo cargar la configuración del bot:', err);
+      setBotConfigDraft(cloneBotConfig(botConfig));
+    }
+    setBotConfigSavedMsg('');
+    setShowBotConfigModal(true);
+  };
+
+  const handleSaveBotConfig = () => {
+    if (!botConfigDraft) return;
+    try {
+      saveBotConfig(botConfigDraft);
+      setBotConfig(botConfigDraft);
+      setBotConfigSavedMsg('Configuración del bot guardada correctamente.');
+    } catch (err) {
+      console.error('Error guardando la configuración del bot:', err);
+      setBotConfigSavedMsg('No se pudo guardar la configuración. Inténtalo de nuevo.');
+    }
+  };
+
   useEffect(() => {
     if (!selectedChat) return;
     const { primaryJid, altJid } = getJidsForChat(selectedChat);
@@ -349,6 +639,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
     const pollInterval = setInterval(() => {
       loadMessagesForChat(primaryJid, altJid);
+      processUnreadChatsRef.current?.();
     }, 4000);
 
     return () => clearInterval(pollInterval);
@@ -416,6 +707,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
   // 6. Envío de Mensaje de Texto
   const handleSendMessage = async (e) => {
     if (e) e.preventDefault();
+    if (readOnly) return;
     if (!messageText.trim() || !selectedChat || isSending) return;
 
     const textToSend = messageText.trim();
@@ -451,6 +743,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
   // 7. Grabación de Nota de Voz
   const startRecording = async () => {
+    if (readOnly) return;
     if (!navigator?.mediaDevices?.getUserMedia) {
       alert('El acceso al micrófono no está disponible en este navegador o requiere conexión segura (HTTPS).');
       return;
@@ -531,6 +824,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
   // 8. Envío de Archivos / Medios
   const handleFileSelect = (e) => {
     const file = e.target.files?.[0];
+    if (readOnly) return;
     if (!file || !selectedChat) return;
 
     const reader = new FileReader();
@@ -572,10 +866,11 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
         rawNum: cleanPhone || (chat.remoteJid || chat.id || '').split('@')[0],
         displayName,
         isClient: !!clientMatch,
-        clientData: clientMatch
+        clientData: clientMatch,
+        isUrgent: !!urgentChats[chat.remoteJid || chat.id]
       };
     });
-  }, [chats, patientsList]);
+  }, [chats, patientsList, urgentChats]);
 
   const filteredChats = useMemo(() => {
     return processedChats.filter(chat => {
@@ -588,6 +883,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
       if (activeFilter === 'clientes') return chat.isClient;
       if (activeFilter === 'no_leidos') return (chat.unreadCount || 0) > 0;
+      if (activeFilter === 'urgentes') return chat.isUrgent;
       return true;
     });
   }, [processedChats, searchQuery, activeFilter]);
@@ -598,6 +894,11 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     const s = sec % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
+
+  // Chat seleccionado: marca de urgente y conteo de urgentes para el filtro
+  const selectedChatJid = selectedChat?.remoteJid || selectedChat?.id || null;
+  const selectedChatUrgent = selectedChatJid ? urgentChats[selectedChatJid] : null;
+  const urgentChatsCount = Object.keys(urgentChats).length;
 
   return (
     <div className="flex flex-col h-full w-full bg-slate-100 font-sans overflow-hidden text-slate-800">
@@ -645,6 +946,23 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
               </>
             )}
           </div>
+
+          {/* Configuración del bot (solo Administrador) */}
+          {canConfigureBot && (
+            <button
+              type="button"
+              onClick={openBotConfigModal}
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full text-xs font-semibold flex items-center gap-1.5 border border-slate-200 transition-all cursor-pointer"
+              title="Configurar bot de WhatsApp"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              <span>Bot</span>
+              <span
+                className={`w-2 h-2 rounded-full ${botConfig?.enabled ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                title={botConfig?.enabled ? 'Bot activado' : 'Bot desactivado'}
+              />
+            </button>
+          )}
         </div>
       </header>
 
@@ -813,6 +1131,16 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                   >
                     No leídos
                   </button>
+                  <button
+                    onClick={() => setActiveFilter('urgentes')}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      activeFilter === 'urgentes'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    Urgentes{urgentChatsCount > 0 ? ` (${urgentChatsCount})` : ''}
+                  </button>
                 </div>
               </div>
 
@@ -844,6 +1172,8 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                         className={`p-3.5 flex items-center gap-3 cursor-pointer transition-colors relative ${
                           isSelected
                             ? 'bg-emerald-50/80 border-l-4 border-emerald-600'
+                            : chat.isUrgent
+                            ? 'bg-rose-50/60 hover:bg-rose-50 border-l-4 border-rose-500'
                             : 'hover:bg-slate-50'
                         }`}
                       >
@@ -860,11 +1190,16 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-1">
                             <span className="font-semibold text-xs text-slate-800 truncate">
                               {chat.displayName}
                             </span>
-                            <span className="text-[10px] text-slate-400">{timeStr}</span>
+                            {chat.isUrgent && (
+                              <span className="px-1.5 py-0.5 bg-rose-600 text-white rounded text-[9px] font-bold shrink-0">
+                                URGENTE
+                              </span>
+                            )}
+                            <span className="text-[10px] text-slate-400 shrink-0">{timeStr}</span>
                           </div>
                           <p className="text-[11px] text-slate-500 truncate mt-0.5">
                             {lastMsgContent}
@@ -926,6 +1261,25 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                       </div>
                     </div>
                   </header>
+
+                  {/* Banner de chat urgente */}
+                  {selectedChatUrgent && (
+                    <div className="bg-rose-50 border-b border-rose-200 px-6 py-2 flex items-center justify-between gap-3 z-10">
+                      <div className="flex items-center gap-2 text-rose-700 text-xs font-semibold min-w-0">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          Chat marcado como urgente{selectedChatUrgent.reason ? `: ${selectedChatUrgent.reason}` : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => selectedChatJid && unmarkChatUrgent(selectedChatJid)}
+                        className="px-2.5 py-1 bg-white text-rose-700 border border-rose-300 rounded-lg text-[11px] font-semibold hover:bg-rose-100 transition-all cursor-pointer shrink-0"
+                      >
+                        Quitar marca de urgente
+                      </button>
+                    </div>
+                  )}
 
                   {/* Lista de Mensajes con Fondo Característico de WhatsApp */}
                   <div 
@@ -1062,6 +1416,13 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
                   {/* Zona de Entrada de Mensaje */}
                   <div className="p-3.5 bg-[#f0f2f5] border-t border-slate-200">
+                    {/* Aviso de solo lectura (rol Veterinario) */}
+                    {readOnly && (
+                      <div className="mb-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800 font-medium flex items-center gap-2">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Solo lectura: tu rol no permite enviar mensajes desde esta bandeja.</span>
+                      </div>
+                    )}
                     {/* Dropdown de Plantillas */}
                     {showTemplatesDropdown && (
                       <div className="mb-3 p-3 bg-purple-50 border border-purple-200 rounded-2xl animate-in fade-in">
@@ -1126,7 +1487,8 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                         <button
                           type="button"
                           onClick={() => setShowTemplatesDropdown(prev => !prev)}
-                          className="p-2.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl transition-all border border-purple-200 cursor-pointer"
+                          disabled={readOnly}
+                          className="p-2.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl transition-all border border-purple-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           title="Insertar plantilla de mensaje"
                         >
                           <Sparkles className="w-4 h-4" />
@@ -1136,7 +1498,8 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className="p-2.5 bg-slate-200/80 hover:bg-slate-300 text-slate-700 rounded-xl transition-all cursor-pointer"
+                          disabled={readOnly}
+                          className="p-2.5 bg-slate-200/80 hover:bg-slate-300 text-slate-700 rounded-xl transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           title="Adjuntar imagen o PDF"
                         >
                           <Paperclip className="w-4 h-4" />
@@ -1152,17 +1515,18 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                         {/* Input de Texto */}
                         <input
                           type="text"
-                          placeholder="Escribe un mensaje de WhatsApp..."
+                          placeholder={readOnly ? 'Solo lectura' : 'Escribe un mensaje de WhatsApp...'}
                           value={messageText}
                           onChange={(e) => setMessageText(e.target.value)}
-                          className="flex-1 bg-white border border-slate-200/80 rounded-xl px-4 py-2.5 text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/50 font-normal shadow-2xs"
+                          disabled={readOnly}
+                          className="flex-1 bg-white border border-slate-200/80 rounded-xl px-4 py-2.5 text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/50 font-normal shadow-2xs disabled:bg-slate-100 disabled:text-slate-400"
                         />
 
                         {/* Botón Grabadora o Envío */}
                         {messageText.trim() ? (
                           <button
                             type="submit"
-                            disabled={isSending}
+                            disabled={readOnly || isSending}
                             className="p-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition-all cursor-pointer disabled:opacity-50 shadow-xs"
                           >
                             <Send className="w-4 h-4" />
@@ -1171,7 +1535,8 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                           <button
                             type="button"
                             onClick={startRecording}
-                            className="p-2.5 bg-slate-200/80 hover:bg-rose-100 text-slate-700 hover:text-rose-600 rounded-xl transition-all cursor-pointer"
+                            disabled={readOnly}
+                            className="p-2.5 bg-slate-200/80 hover:bg-rose-100 text-slate-700 hover:text-rose-600 rounded-xl transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             title="Grabar nota de voz"
                           >
                             <Mic className="w-4 h-4" />
@@ -1336,6 +1701,107 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                 className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer"
               >
                 Cerrar Sesión
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --------------------------------------------------------------------- */}
+      {/* MODAL: CONFIGURACIÓN DEL BOT DE WHATSAPP (solo Administrador)        */}
+      {/* --------------------------------------------------------------------- */}
+      {showBotConfigModal && botConfigDraft && (
+        <div className="fixed inset-0 bg-slate-900/25 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+          <div className="bg-white rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-slate-100 max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between mb-1">
+              <h2 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                <Bot className="w-5 h-5 text-emerald-600" />
+                Configuración del bot de WhatsApp
+              </h2>
+              <button
+                onClick={() => setShowBotConfigModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-2 rounded-full hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 mb-4">
+              El bot responde automáticamente a los mensajes nuevos de los tutores: agenda citas, informa horarios, servicios y precios, y detecta urgencias.
+            </p>
+
+            <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              {/* Activar / desactivar */}
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={!!botConfigDraft.enabled}
+                  onChange={(e) => setBotConfigDraft(prev => ({ ...prev, enabled: e.target.checked }))}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+                Bot activado
+              </label>
+
+              {/* Palabras clave de urgencia */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Palabras clave de urgencia (separadas por comas)
+                </label>
+                <input
+                  type="text"
+                  value={getBotUrgencyKeywords(botConfigDraft).join(', ')}
+                  onChange={(e) => {
+                    const list = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
+                    setBotConfigDraft(prev => ({ ...prev, [resolveBotKeywordsKey(prev)]: list }));
+                  }}
+                  placeholder="urgencia, sangra, no respira, convulsión, envenenado"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/50"
+                />
+              </div>
+
+              {/* Mensajes del bot */}
+              <div>
+                <h3 className="text-xs font-bold text-slate-700 mb-2">Mensajes del bot</h3>
+                <div className="space-y-3">
+                  {BOT_MESSAGE_FIELDS.map(field => (
+                    <div key={field.key}>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{field.label}</label>
+                      <textarea
+                        rows={2}
+                        value={getBotMessage(botConfigDraft, field)}
+                        onChange={(e) => {
+                          const key = resolveBotMessageKey(botConfigDraft, field);
+                          setBotConfigDraft(prev => ({
+                            ...prev,
+                            messages: { ...(prev?.messages || {}), [key]: e.target.value },
+                          }));
+                        }}
+                        placeholder={field.placeholder}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/50 resize-y"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {botConfigSavedMsg && (
+              <p className="mt-3 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-medium">
+                {botConfigSavedMsg}
+              </p>
+            )}
+
+            <div className="flex items-center gap-3 mt-4 pt-4 border-t border-slate-100">
+              <button
+                onClick={() => setShowBotConfigModal(false)}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-all cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleSaveBotConfig}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-all cursor-pointer"
+              >
+                Guardar configuración
               </button>
             </div>
           </div>

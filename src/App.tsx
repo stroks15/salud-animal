@@ -116,7 +116,11 @@ import {
   deleteMedicalAppointmentFromSupabase,
   deleteGroomingAppointmentFromSupabase
 } from './domain/services/supabaseService';
-import { deleteAppointmentFromList } from './domain/services/agendaService';
+import { deleteAppointmentFromList, calculateEndTime, formatDateToISO } from './domain/services/agendaService';
+import { findNextFreeSlot, notifyAppointmentChange, normalizeMxPhone } from './domain/services/whatsappSyncService';
+import { evolutionService } from './services/evolutionService';
+import { extractPhoneFromChat } from './utils/chatFormat';
+import { findClientForPhone } from './utils/phoneMatcher';
 
 import { getInitialTheme, applyTheme, toggleTheme, ThemePreference } from './utils/theme';
 import { AppNotificationModal } from './components/Common/AppNotificationModal';
@@ -584,23 +588,164 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleAddMedicalAppointment = (app: Omit<MedicalAppointment, 'id'>) => {
+  // --- Notificación al tutor por WhatsApp cuando cambia una cita ---
+  // Solo se notifica si la cita viene de WhatsApp (source === 'whatsapp'),
+  // para no spamear a tutores cuyas citas no se gestionaron por ese canal.
+  const isEvolutionConfigured = () => {
+    try {
+      const cfg = evolutionService.getConfig();
+      return Boolean(cfg?.apiUrl && cfg?.apiKey);
+    } catch {
+      return false;
+    }
+  };
+
+  const notifyTutorOfAppointmentChange = (
+    appointment: MedicalAppointment,
+    change: 'created' | 'confirmed' | 'cancelled' | 'rescheduled'
+  ) => {
+    if (appointment.source !== 'whatsapp') return;
+    void notifyAppointmentChange({
+      appointment,
+      change,
+      patients,
+      send: (phone, text) => evolutionService.sendTextMessage(phone, text),
+      isConfigured: isEvolutionConfigured(),
+    }).catch(() => {});
+  };
+
+  const handleAddMedicalAppointment = (app: Omit<MedicalAppointment, 'id'>, source: 'whatsapp' | 'pagina' = 'pagina') => {
+    const whatsappPhone = source === 'whatsapp'
+      ? normalizeMxPhone(app.whatsappPhone || patients.find(p => p.id === app.patientId)?.ownerPhone)
+      : undefined;
     const newApp: MedicalAppointment = {
       ...app,
-      id: 'app-' + Date.now()
+      id: 'app-' + Date.now(),
+      source,
+      ...(whatsappPhone ? { whatsappPhone } : {}),
     };
     setMedicalAppointments([...medicalAppointments, newApp]);
     insertMedicalAppointmentToSupabase(newApp);
   };
 
   const handleUpdateMedicalAppointment = (id: string, updates: Partial<MedicalAppointment>) => {
+    const previous = medicalAppointments.find(a => a.id === id);
     setMedicalAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
     updateMedicalAppointmentInSupabase(id, updates);
+    if (previous) {
+      const merged: MedicalAppointment = { ...previous, ...updates };
+      let change: 'confirmed' | 'cancelled' | 'rescheduled' | null = null;
+      if (updates.status === 'confirmed' && previous.status !== 'confirmed') {
+        change = 'confirmed';
+      } else if (updates.status === 'cancelled' && previous.status !== 'cancelled') {
+        change = 'cancelled';
+      } else if (
+        (updates.date && updates.date !== previous.date) ||
+        (updates.time && updates.time !== previous.time)
+      ) {
+        change = 'rescheduled';
+      }
+      if (change) notifyTutorOfAppointmentChange(merged, change);
+    }
   };
 
   const handleDeleteMedicalAppointment = (id: string) => {
+    const target = medicalAppointments.find(a => a.id === id);
+    if (target) notifyTutorOfAppointmentChange(target, 'cancelled');
     setMedicalAppointments(prev => deleteAppointmentFromList(prev, id));
     deleteMedicalAppointmentFromSupabase(id);
+  };
+
+  // --- Bot de WhatsApp: citas creadas desde el chat ---
+  const handleBotBookingComplete = (booking: any, chat: any) => {
+    const phone = normalizeMxPhone(extractPhoneFromChat(chat)) || '';
+    const petName = String(booking?.petName || '').trim();
+    const matchedPatient = petName
+      ? patients.find(p => p.name.trim().toLowerCase() === petName.toLowerCase())
+      : undefined;
+    const today = formatDateToISO(new Date());
+    const date = booking?.date || today;
+    const time = booking?.time || findNextFreeSlot(date, medicalAppointments) || '08:00';
+    const chatName = chat?.pushName || chat?.name || chat?.verifiedName || '';
+    const ownerName = matchedPatient?.ownerName || chatName || phone || 'Tutor WhatsApp';
+
+    handleAddMedicalAppointment({
+      patientId: matchedPatient ? matchedPatient.id : `whatsapp-${phone || 'sin-telefono'}`,
+      patientName: matchedPatient ? matchedPatient.name : (petName || 'Mascota'),
+      species: matchedPatient ? matchedPatient.species : 'Otro',
+      breed: matchedPatient ? matchedPatient.breed : '',
+      ownerName,
+      vetName: 'Bot WhatsApp',
+      date,
+      time,
+      endTime: calculateEndTime(time, 60),
+      reason: booking?.reason || 'Cita por WhatsApp',
+      status: 'confirmed',
+      whatsappPhone: phone || undefined,
+    }, 'whatsapp');
+  };
+
+  const handleBotUrgentDetected = (chat: any, matchedKeywords: string[]) => {
+    const phone = normalizeMxPhone(extractPhoneFromChat(chat)) || '';
+    const today = formatDateToISO(new Date());
+    const keywords = Array.isArray(matchedKeywords) ? matchedKeywords : [];
+
+    // Evita duplicados: si ya existe hoy una cita urgente de WhatsApp para
+    // ese mismo teléfono, no se crea otra.
+    const alreadyExists = medicalAppointments.some(a =>
+      a.date === today &&
+      a.source === 'whatsapp' &&
+      a.status !== 'cancelled' &&
+      a.reason.startsWith('Urgencia por WhatsApp') &&
+      (
+        (a.whatsappPhone && phone && normalizeMxPhone(a.whatsappPhone) === phone) ||
+        (phone && patients.some(p => p.id === a.patientId && normalizeMxPhone(p.ownerPhone) === phone))
+      )
+    );
+    if (alreadyExists) {
+      setNotifModal({
+        isOpen: true,
+        title: 'Urgencia por WhatsApp',
+        type: 'info',
+        message: 'Ya existe una cita urgente de WhatsApp para este número hoy.'
+      });
+      return;
+    }
+
+    const matchedPatient = phone ? findClientForPhone(phone, patients) : null;
+    const slotToday = findNextFreeSlot(today, medicalAppointments);
+    let date = today;
+    let time = slotToday;
+    if (!time) {
+      // Sin hueco hoy: mañana a las 08:00.
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      date = formatDateToISO(tomorrow);
+      time = '08:00';
+    }
+    const chatName = chat?.pushName || chat?.name || chat?.verifiedName || '';
+
+    handleAddMedicalAppointment({
+      patientId: matchedPatient ? matchedPatient.id : `whatsapp-${phone || 'sin-telefono'}`,
+      patientName: matchedPatient ? matchedPatient.name : 'Mascota (WhatsApp)',
+      species: matchedPatient ? matchedPatient.species : 'Otro',
+      breed: matchedPatient ? matchedPatient.breed : '',
+      ownerName: matchedPatient ? matchedPatient.ownerName : (chatName || phone || 'Tutor WhatsApp'),
+      vetName: 'Bot WhatsApp',
+      date,
+      time,
+      endTime: calculateEndTime(time, 60),
+      reason: `Urgencia por WhatsApp: ${keywords.join(', ')}`,
+      status: 'pending',
+      whatsappPhone: phone || undefined,
+    }, 'whatsapp');
+
+    setNotifModal({
+      isOpen: true,
+      title: 'Urgencia por WhatsApp',
+      type: 'warning',
+      message: `Se detectó una urgencia por WhatsApp y se creó una cita urgente en la Agenda para el ${date} a las ${time}.`
+    });
   };
 
   const handleAddGroomingAppointment = (app: Omit<GroomingAppointment, 'id'>) => {
@@ -1294,6 +1439,11 @@ export const App: React.FC = () => {
             {activeModule === 'whatsapp' && (
               <ChatPage
                 patientsList={patients}
+                medicalAppointments={medicalAppointments}
+                canConfigureBot={userSession.role === 'Administrador'}
+                readOnly={userSession.role === 'Veterinario'}
+                onBotBookingComplete={handleBotBookingComplete}
+                onBotUrgentDetected={handleBotUrgentDetected}
                 onOpenPatientProfile={(clientData: any) => {
                   const targetPatient = patients.find(p => p.id === clientData.id || p.ownerPhone === clientData.ownerPhone);
                   if (targetPatient) {

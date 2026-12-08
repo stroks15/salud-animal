@@ -3,7 +3,7 @@
  */
 // Sin credenciales por defecto: se configuran solo por variables de entorno (ver .env.example)
 const DEFAULT_API_URL = '';
-const DEFAULT_API_KEY = '8AF3602FB24C-4164-9BA6-8B98A684A682';
+const DEFAULT_API_KEY = '';
 const DEFAULT_INSTANCE = 'Salud Animal';
 
 const getEnv = () => ({
