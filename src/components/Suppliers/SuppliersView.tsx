@@ -195,19 +195,19 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [customCategories, setCustomCategories] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('salud-animal_custom_expense_categories');
+      const saved = localStorage.getItem('salud_animal_custom_expense_categories');
       return saved ? JSON.parse(saved) : [];
     } catch { return []; }
   });
   const [customAllocations, setCustomAllocations] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('salud-animal_custom_expense_allocations');
+      const saved = localStorage.getItem('salud_animal_custom_expense_allocations');
       return saved ? JSON.parse(saved) : [];
     } catch { return []; }
   });
   const [customResponsibles, setCustomResponsibles] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('salud-animal_custom_expense_responsibles');
+      const saved = localStorage.getItem('salud_animal_custom_expense_responsibles');
       return saved ? JSON.parse(saved) : [];
     } catch { return []; }
   });
@@ -216,7 +216,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     setCustomCategories(prev => {
       if (prev.includes(newCat)) return prev;
       const updated = [...prev, newCat];
-      localStorage.setItem('salud-animal_custom_expense_categories', JSON.stringify(updated));
+      localStorage.setItem('salud_animal_custom_expense_categories', JSON.stringify(updated));
       return updated;
     });
     setExpCategory(newCat);
@@ -225,7 +225,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const handleRemoveCustomCategory = (catToRemove: string) => {
     setCustomCategories(prev => {
       const updated = prev.filter(c => c !== catToRemove);
-      localStorage.setItem('salud-animal_custom_expense_categories', JSON.stringify(updated));
+      localStorage.setItem('salud_animal_custom_expense_categories', JSON.stringify(updated));
       return updated;
     });
   };
@@ -234,7 +234,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     setCustomAllocations(prev => {
       if (prev.includes(newAlloc)) return prev;
       const updated = [...prev, newAlloc];
-      localStorage.setItem('salud-animal_custom_expense_allocations', JSON.stringify(updated));
+      localStorage.setItem('salud_animal_custom_expense_allocations', JSON.stringify(updated));
       return updated;
     });
     setExpAllocation(newAlloc);
@@ -243,7 +243,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const handleRemoveCustomAllocation = (allocToRemove: string) => {
     setCustomAllocations(prev => {
       const updated = prev.filter(a => a !== allocToRemove);
-      localStorage.setItem('salud-animal_custom_expense_allocations', JSON.stringify(updated));
+      localStorage.setItem('salud_animal_custom_expense_allocations', JSON.stringify(updated));
       return updated;
     });
   };
@@ -252,7 +252,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
     setCustomResponsibles(prev => {
       if (prev.includes(newResp)) return prev;
       const updated = [...prev, newResp];
-      localStorage.setItem('salud-animal_custom_expense_responsibles', JSON.stringify(updated));
+      localStorage.setItem('salud_animal_custom_expense_responsibles', JSON.stringify(updated));
       return updated;
     });
     setExpResponsible(newResp);
@@ -261,7 +261,7 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
   const handleRemoveCustomResponsible = (respToRemove: string) => {
     setCustomResponsibles(prev => {
       const updated = prev.filter(r => r !== respToRemove);
-      localStorage.setItem('salud-animal_custom_expense_responsibles', JSON.stringify(updated));
+      localStorage.setItem('salud_animal_custom_expense_responsibles', JSON.stringify(updated));
       return updated;
     });
   };

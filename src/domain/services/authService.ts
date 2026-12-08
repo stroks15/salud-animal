@@ -146,7 +146,7 @@ export function getDemoCredentials(): DemoCredential[] {
   return DEMO_USERS;
 }
 
-const STORAGE_KEY = 'salud-animal_user_session';
+const STORAGE_KEY = 'salud_animal_user_session';
 
 export function saveUserSession(session: UserSession): void {
   try {

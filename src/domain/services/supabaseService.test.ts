@@ -332,7 +332,7 @@ describe('supabaseService row mappers', () => {
 
 describe('formatUserFriendlyErrorMessage', () => {
   it('translates RLS policy violations into friendly message', () => {
-    const error = { message: 'new row violates row-level security policy for table "salud-animal_pacientes"' };
+    const error = { message: 'new row violates row-level security policy for table "salud_animal_pacientes"' };
     expect(formatUserFriendlyErrorMessage(error)).toBe('No se pudo completar la operación por permisos del sistema.');
   });
 

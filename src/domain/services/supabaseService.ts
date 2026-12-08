@@ -280,7 +280,7 @@ export function mapRowToSupplierPayment(row: any): SupplierPayment {
 
 export async function fetchPatientsFromSupabase(): Promise<Patient[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_pacientes').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_pacientes').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToPatient);
   } catch {
@@ -290,7 +290,7 @@ export async function fetchPatientsFromSupabase(): Promise<Patient[] | null> {
 
 export async function fetchSupplierBillsFromSupabase(): Promise<SupplierBill[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_facturas_proveedores').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_facturas_proveedores').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToSupplierBill);
   } catch {
@@ -300,7 +300,7 @@ export async function fetchSupplierBillsFromSupabase(): Promise<SupplierBill[] |
 
 export async function fetchExpensesFromSupabase(): Promise<ExpenseRecord[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_gastos').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_gastos').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToExpenseRecord);
   } catch {
@@ -310,7 +310,7 @@ export async function fetchExpensesFromSupabase(): Promise<ExpenseRecord[] | nul
 
 export async function fetchProductsFromSupabase(): Promise<Product[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_productos').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_productos').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToProduct);
   } catch {
@@ -320,7 +320,7 @@ export async function fetchProductsFromSupabase(): Promise<Product[] | null> {
 
 export async function fetchClinicalNotesFromSupabase(): Promise<ClinicalNote[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_consultas_clinicas').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_consultas_clinicas').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToClinicalNote);
   } catch {
@@ -330,7 +330,7 @@ export async function fetchClinicalNotesFromSupabase(): Promise<ClinicalNote[] |
 
 export async function fetchMedicalAppointmentsFromSupabase(): Promise<MedicalAppointment[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_turnos_clinica').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_turnos_clinica').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToMedicalAppointment);
   } catch {
@@ -340,7 +340,7 @@ export async function fetchMedicalAppointmentsFromSupabase(): Promise<MedicalApp
 
 export async function fetchGroomingAppointmentsFromSupabase(): Promise<GroomingAppointment[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_turnos_peluqueria').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_turnos_peluqueria').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToGroomingAppointment);
   } catch {
@@ -350,9 +350,9 @@ export async function fetchGroomingAppointmentsFromSupabase(): Promise<GroomingA
 
 export async function fetchReceiptsFromSupabase(): Promise<BillReceipt[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_recibos').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_recibos').select('*');
     if (error) {
-      const { data: rawData, error: rawError } = await supabase.from('salud-animal_recibos').select('*');
+      const { data: rawData, error: rawError } = await supabase.from('salud_animal_recibos').select('*');
       if (rawError || !rawData || rawData.length === 0) return null;
       return rawData.map(mapRowToBillReceipt);
     }
@@ -365,7 +365,7 @@ export async function fetchReceiptsFromSupabase(): Promise<BillReceipt[] | null>
 
 export async function fetchVaccineCatalogFromSupabase(): Promise<VaccineCatalogItem[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vacunas_catalogo').select('*');
+    const { data, error } = await supabase.from('salud_animal_vacunas_catalogo').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToVaccineCatalogItem);
   } catch {
@@ -375,7 +375,7 @@ export async function fetchVaccineCatalogFromSupabase(): Promise<VaccineCatalogI
 
 export async function fetchServicesCatalogFromSupabase(): Promise<ServiceCatalogItem[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_catalogo_servicios').select('*');
+    const { data, error } = await supabase.from('salud_animal_catalogo_servicios').select('*');
     if (error || !data || data.length === 0) return null;
     return data.map(mapRowToServiceCatalogItem);
   } catch {
@@ -385,9 +385,9 @@ export async function fetchServicesCatalogFromSupabase(): Promise<ServiceCatalog
 
 export async function fetchVaccineDosesFromSupabase(): Promise<VaccineDosis[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_dosis_vacunas').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_dosis_vacunas').select('*');
     if (error) {
-      const { data: rawData, error: rawError } = await supabase.from('salud-animal_dosis_vacunas').select('*');
+      const { data: rawData, error: rawError } = await supabase.from('salud_animal_dosis_vacunas').select('*');
       if (rawError || !rawData || rawData.length === 0) return null;
       return rawData.map(mapRowToVaccineDosis);
     }
@@ -400,9 +400,9 @@ export async function fetchVaccineDosesFromSupabase(): Promise<VaccineDosis[] | 
 
 export async function fetchSupplierQuotesFromSupabase(): Promise<SupplierQuote[] | null> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_presupuestos_proveedores').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_presupuestos_proveedores').select('*');
     if (error) {
-      const { data: rawData, error: rawError } = await supabase.from('salud-animal_presupuestos_proveedores').select('*');
+      const { data: rawData, error: rawError } = await supabase.from('salud_animal_presupuestos_proveedores').select('*');
       if (rawError || !rawData || rawData.length === 0) return null;
       return rawData.map(mapRowToSupplierQuote);
     }
@@ -414,7 +414,7 @@ export async function fetchSupplierQuotesFromSupabase(): Promise<SupplierQuote[]
 }
 
 // =============================================================================
-// INSERTION HELPERS (Tables prefixed with salud-animal_)
+// INSERTION HELPERS (Tables prefixed with salud_animal_)
 // =============================================================================
 
 export interface SyncResult {
@@ -429,7 +429,7 @@ export async function updateTutorInSupabase(
   address?: string
 ): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_tutores').upsert({
+    const { error } = await supabase.from('salud_animal_tutores').upsert({
       id: ownerId,
       name: ownerName,
       phone: ownerPhone || null,
@@ -445,7 +445,7 @@ export async function updateTutorInSupabase(
 export async function insertPatientToSupabase(patient: Patient): Promise<SyncResult> {
   try {
     if (patient.ownerId) {
-      await supabase.from('salud-animal_tutores').upsert({
+      await supabase.from('salud_animal_tutores').upsert({
         id: patient.ownerId,
         name: patient.ownerName,
         phone: patient.ownerPhone || null,
@@ -453,7 +453,7 @@ export async function insertPatientToSupabase(patient: Patient): Promise<SyncRes
       });
     }
 
-    const { error } = await supabase.from('salud-animal_pacientes').insert({
+    const { error } = await supabase.from('salud_animal_pacientes').insert({
       id: patient.id,
       owner_id: patient.ownerId || null,
       name: patient.name,
@@ -478,7 +478,7 @@ export async function insertPatientToSupabase(patient: Patient): Promise<SyncRes
 export async function updatePatientInSupabase(patient: Patient): Promise<SyncResult> {
   try {
     if (patient.ownerId) {
-      await supabase.from('salud-animal_tutores').upsert({
+      await supabase.from('salud_animal_tutores').upsert({
         id: patient.ownerId,
         name: patient.ownerName,
         phone: patient.ownerPhone || null,
@@ -486,7 +486,7 @@ export async function updatePatientInSupabase(patient: Patient): Promise<SyncRes
       });
     }
 
-    const { error } = await supabase.from('salud-animal_pacientes').update({
+    const { error } = await supabase.from('salud_animal_pacientes').update({
       owner_id: patient.ownerId || null,
       name: patient.name,
       species: patient.species,
@@ -511,7 +511,7 @@ export async function updatePatientInSupabase(patient: Patient): Promise<SyncRes
 
 export async function insertClinicalNoteToSupabase(note: ClinicalNote): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_consultas_clinicas').insert({
+    const { error } = await supabase.from('salud_animal_consultas_clinicas').insert({
       id: note.id,
       patient_id: note.patientId,
       date: note.date,
@@ -536,7 +536,7 @@ export async function updateClinicalNoteInSupabase(id: string, noteData: Partial
     if (noteData.vetName !== undefined) payload.vet_name = noteData.vetName;
     if (noteData.prescription !== undefined) payload.prescription = noteData.prescription || null;
 
-    const { error } = await supabase.from('salud-animal_consultas_clinicas').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_consultas_clinicas').update(payload).eq('id', id);
     if (error) console.error('Supabase error updating clinical note:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -546,7 +546,7 @@ export async function updateClinicalNoteInSupabase(id: string, noteData: Partial
 
 export async function deleteClinicalNoteFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_consultas_clinicas').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_consultas_clinicas').delete().eq('id', id);
     if (error) console.error('Supabase error deleting clinical note:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -556,7 +556,7 @@ export async function deleteClinicalNoteFromSupabase(id: string): Promise<SyncRe
 
 export async function insertMedicalAppointmentToSupabase(appt: MedicalAppointment): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_turnos_clinica').insert({
+    const { error } = await supabase.from('salud_animal_turnos_clinica').insert({
       id: appt.id,
       patient_id: appt.patientId,
       date: sanitizeDateString(appt.date) || new Date().toISOString().substring(0, 10),
@@ -574,7 +574,7 @@ export async function insertMedicalAppointmentToSupabase(appt: MedicalAppointmen
 
 export async function insertGroomingAppointmentToSupabase(appt: GroomingAppointment): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_turnos_peluqueria').insert({
+    const { error } = await supabase.from('salud_animal_turnos_peluqueria').insert({
       id: appt.id,
       patient_id: appt.patientId,
       service_name: appt.serviceName,
@@ -604,7 +604,7 @@ export async function updateMedicalAppointmentInSupabase(
     if (updates.vetName) payload.vet_name = updates.vetName;
     if (updates.reason) payload.reason = updates.reason;
 
-    const { error } = await supabase.from('salud-animal_turnos_clinica').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_clinica').update(payload).eq('id', id);
     if (error) console.error('Supabase error updating medical appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -625,7 +625,7 @@ export async function updateGroomingAppointmentInSupabase(
     if (updates.price !== undefined) payload.price = updates.price;
     if (updates.notes !== undefined) payload.notes = updates.notes;
 
-    const { error } = await supabase.from('salud-animal_turnos_peluqueria').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_peluqueria').update(payload).eq('id', id);
     if (error) console.error('Supabase error updating grooming appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -635,7 +635,7 @@ export async function updateGroomingAppointmentInSupabase(
 
 export async function deleteMedicalAppointmentFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_turnos_clinica').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_clinica').delete().eq('id', id);
     if (error) console.error('Supabase error deleting medical appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -645,7 +645,7 @@ export async function deleteMedicalAppointmentFromSupabase(id: string): Promise<
 
 export async function deleteGroomingAppointmentFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_turnos_peluqueria').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_peluqueria').delete().eq('id', id);
     if (error) console.error('Supabase error deleting grooming appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -656,7 +656,7 @@ export async function deleteGroomingAppointmentFromSupabase(id: string): Promise
 
 export async function upsertProductToSupabase(prod: Product): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_productos').upsert({
+    const { error } = await supabase.from('salud_animal_productos').upsert({
       id: prod.id,
       sku: prod.sku,
       name: prod.name,
@@ -697,7 +697,7 @@ export async function updateProductInSupabase(id: string, prod: Partial<Product>
       return upsertProductToSupabase({ id, ...prod } as Product);
     }
 
-    const { error } = await supabase.from('salud-animal_productos').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_productos').update(payload).eq('id', id);
     if (error) console.error('Supabase error updating product:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -707,7 +707,7 @@ export async function updateProductInSupabase(id: string, prod: Partial<Product>
 
 export async function deleteProductFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_productos').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_productos').delete().eq('id', id);
     if (error) console.error('Supabase error deleting product:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -717,7 +717,7 @@ export async function deleteProductFromSupabase(id: string): Promise<SyncResult>
 
 export async function insertVaccineCatalogItemToSupabase(item: VaccineCatalogItem): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_vacunas_catalogo').insert({
+    const { error } = await supabase.from('salud_animal_vacunas_catalogo').insert({
       id: item.id,
       name: item.name,
       frequency_days: item.frequencyDays
@@ -735,7 +735,7 @@ export async function updateVaccineCatalogItemInSupabase(id: string, item: Parti
     if (item.name !== undefined) payload.name = item.name;
     if (item.frequencyDays !== undefined) payload.frequency_days = item.frequencyDays;
 
-    const { error } = await supabase.from('salud-animal_vacunas_catalogo').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_vacunas_catalogo').update(payload).eq('id', id);
     if (error) console.error('Supabase error updating vaccine catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -745,7 +745,7 @@ export async function updateVaccineCatalogItemInSupabase(id: string, item: Parti
 
 export async function deleteVaccineCatalogItemFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_vacunas_catalogo').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_vacunas_catalogo').delete().eq('id', id);
     if (error) console.error('Supabase error deleting vaccine catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -755,7 +755,7 @@ export async function deleteVaccineCatalogItemFromSupabase(id: string): Promise<
 
 export async function insertVaccineDosisToSupabase(dosis: VaccineDosis): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_dosis_vacunas').insert({
+    const { error } = await supabase.from('salud_animal_dosis_vacunas').insert({
       id: dosis.id,
       patient_id: dosis.patientId,
       vaccine_id: dosis.vaccineId,
@@ -776,7 +776,7 @@ export async function insertVaccineDosisToSupabase(dosis: VaccineDosis): Promise
 
 export async function deleteVaccineDosisFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_dosis_vacunas').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_dosis_vacunas').delete().eq('id', id);
     if (error) console.error('Supabase error deleting vaccine dosis:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -786,7 +786,7 @@ export async function deleteVaccineDosisFromSupabase(id: string): Promise<SyncRe
 
 export async function deleteVaccineDosesByPatientAndVaccineFromSupabase(patientId: string, vaccineName: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_dosis_vacunas').delete().eq('patient_id', patientId).ilike('vaccine_name', vaccineName.trim());
+    const { error } = await supabase.from('salud_animal_dosis_vacunas').delete().eq('patient_id', patientId).ilike('vaccine_name', vaccineName.trim());
     if (error) console.error('Supabase error deleting vaccine doses for patient and vaccine:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -796,7 +796,7 @@ export async function deleteVaccineDosesByPatientAndVaccineFromSupabase(patientI
 
 export async function insertServiceCatalogItemToSupabase(item: ServiceCatalogItem): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_catalogo_servicios').insert({
+    const { error } = await supabase.from('salud_animal_catalogo_servicios').insert({
       id: item.id,
       category: item.category,
       name: item.name,
@@ -826,7 +826,7 @@ export async function updateServiceCatalogItemInSupabase(id: string, item: Parti
     if (item.priceLastUpdated !== undefined) payload.price_last_updated = item.priceLastUpdated;
     if (item.lastSoldAt !== undefined) payload.last_sold_at = item.lastSoldAt || null;
 
-    const { error } = await supabase.from('salud-animal_catalogo_servicios').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_catalogo_servicios').update(payload).eq('id', id);
     if (error) console.error('Supabase error updating service catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -836,7 +836,7 @@ export async function updateServiceCatalogItemInSupabase(id: string, item: Parti
 
 export async function deleteServiceCatalogItemFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_catalogo_servicios').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_catalogo_servicios').delete().eq('id', id);
     if (error) console.error('Supabase error deleting service catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -849,7 +849,7 @@ export async function insertSupplierBillToSupabase(bill: SupplierBill): Promise<
     const cleanDate = sanitizeDateString(bill.date) || new Date().toISOString().substring(0, 10);
     const cleanPaymentDate = sanitizeDateString(bill.paymentDate);
 
-    const { error } = await supabase.from('salud-animal_facturas_proveedores').insert({
+    const { error } = await supabase.from('salud_animal_facturas_proveedores').insert({
       id: bill.id,
       supplier_name: bill.supplierName,
       cuit: bill.cuit || null,
@@ -899,7 +899,7 @@ export async function updateSupplierBillInSupabase(id: string, bill: Partial<Sup
     if (bill.voucherUrl !== undefined) payload.voucher_url = bill.voucherUrl || null;
     if (bill.items !== undefined) payload.items = bill.items || [];
 
-    const { error } = await supabase.from('salud-animal_facturas_proveedores').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_facturas_proveedores').update(payload).eq('id', id);
     if (error) console.error('Supabase error updating supplier bill:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -941,7 +941,7 @@ export async function uploadInvoiceVoucherToSupabase(file: File): Promise<{ vouc
 
 export async function deleteSupplierBillFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_facturas_proveedores').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_facturas_proveedores').delete().eq('id', id);
     if (error) console.error('Supabase error deleting supplier bill:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -951,9 +951,9 @@ export async function deleteSupplierBillFromSupabase(id: string): Promise<SyncRe
 
 export async function deleteSupplierPaymentsForBillFromSupabase(billId: string, invoiceNumber?: string): Promise<SyncResult> {
   try {
-    const { error: err1 } = await supabase.from('salud-animal_pagos_proveedores').delete().eq('bill_id', billId);
+    const { error: err1 } = await supabase.from('salud_animal_pagos_proveedores').delete().eq('bill_id', billId);
     if (invoiceNumber && invoiceNumber.trim()) {
-      await supabase.from('salud-animal_pagos_proveedores').delete().eq('bill_invoice_number', invoiceNumber.trim());
+      await supabase.from('salud_animal_pagos_proveedores').delete().eq('bill_invoice_number', invoiceNumber.trim());
     }
     if (err1) console.error('Supabase error deleting supplier payments for bill:', err1);
     return { success: !err1, error: extractErrorMessage(err1) };
@@ -964,7 +964,7 @@ export async function deleteSupplierPaymentsForBillFromSupabase(billId: string, 
 
 export async function insertSupplierQuoteToSupabase(quote: SupplierQuote): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_presupuestos_proveedores').insert({
+    const { error } = await supabase.from('salud_animal_presupuestos_proveedores').insert({
       id: quote.id,
       supplier_name: quote.supplierName,
       title: quote.title,
@@ -984,7 +984,7 @@ export async function insertExpenseToSupabase(expense: ExpenseRecord): Promise<S
   try {
     const cleanDate = sanitizeDateString(expense.date) || new Date().toISOString().substring(0, 10);
 
-    const { error } = await supabase.from('salud-animal_gastos').insert({
+    const { error } = await supabase.from('salud_animal_gastos').insert({
       id: expense.id,
       category: expense.category,
       description: expense.description,
@@ -1010,7 +1010,7 @@ export async function updateExpenseInSupabase(id: string, expense: Omit<ExpenseR
   try {
     const cleanDate = sanitizeDateString(expense.date) || new Date().toISOString().substring(0, 10);
 
-    const { error } = await supabase.from('salud-animal_gastos').update({
+    const { error } = await supabase.from('salud_animal_gastos').update({
       category: expense.category,
       description: expense.description,
       amount: expense.amount,
@@ -1033,7 +1033,7 @@ export async function updateExpenseInSupabase(id: string, expense: Omit<ExpenseR
 
 export async function deleteExpenseFromSupabase(id: string): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_gastos').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_gastos').delete().eq('id', id);
     if (error) console.error('Supabase error deleting expense:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -1043,7 +1043,7 @@ export async function deleteExpenseFromSupabase(id: string): Promise<SyncResult>
 
 export async function insertReceiptToSupabase(receipt: BillReceipt): Promise<SyncResult> {
   try {
-    const { error: headerErr } = await supabase.from('salud-animal_recibos').insert({
+    const { error: headerErr } = await supabase.from('salud_animal_recibos').insert({
       id: receipt.id,
       patient_id: receipt.patientId || null,
       date: sanitizeDateString(receipt.date) || new Date().toISOString().substring(0, 10),
@@ -1073,7 +1073,7 @@ export async function insertReceiptToSupabase(receipt: BillReceipt): Promise<Syn
         subtotal: item.subtotal || (item.quantity * item.unitPrice)
       }));
 
-      const { error: itemErr } = await supabase.from('salud-animal_detalle_recibos').insert(itemsToInsert);
+      const { error: itemErr } = await supabase.from('salud_animal_detalle_recibos').insert(itemsToInsert);
       if (itemErr) console.error('Supabase error inserting receipt items:', itemErr);
     }
 
@@ -1085,10 +1085,10 @@ export async function insertReceiptToSupabase(receipt: BillReceipt): Promise<Syn
 
 export async function fetchSupplierPaymentsFromSupabase(): Promise<SupplierPayment[]> {
   try {
-    const { data, error } = await supabase.from('salud-animal_vw_pagos_proveedores').select('*');
+    const { data, error } = await supabase.from('salud_animal_vw_pagos_proveedores').select('*');
     if (error) {
       console.warn('Cannot fetch supplier payments from DB view, trying physical table:', error);
-      const { data: raw, error: rawErr } = await supabase.from('salud-animal_pagos_proveedores').select('*');
+      const { data: raw, error: rawErr } = await supabase.from('salud_animal_pagos_proveedores').select('*');
       if (rawErr) {
         console.error('Error fetching supplier payments:', rawErr);
         return [];
@@ -1104,7 +1104,7 @@ export async function fetchSupplierPaymentsFromSupabase(): Promise<SupplierPayme
 
 export async function insertSupplierPaymentToSupabase(payment: SupplierPayment): Promise<SyncResult> {
   try {
-    const { error } = await supabase.from('salud-animal_pagos_proveedores').insert({
+    const { error } = await supabase.from('salud_animal_pagos_proveedores').insert({
       id: payment.id,
       bill_id: payment.billId,
       bill_invoice_number: payment.billInvoiceNumber,

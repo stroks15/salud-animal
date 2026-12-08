@@ -204,7 +204,7 @@ export const App: React.FC = () => {
   const [payments, setPayments] = useState<SupplierPayment[]>(initialSupplierPayments);
   const [creditTerms, setCreditTerms] = useState<SupplierCreditTerm[]>(() => {
     try {
-      const saved = localStorage.getItem('salud-animal_supplier_credit_terms');
+      const saved = localStorage.getItem('salud_animal_supplier_credit_terms');
       return saved ? JSON.parse(saved) : [];
     } catch { return []; }
   });
@@ -212,7 +212,7 @@ export const App: React.FC = () => {
   const handleSaveCreditTerm = (term: SupplierCreditTerm) => {
     setCreditTerms(prev => {
       const updated = saveSupplierCreditTerm(term, prev);
-      localStorage.setItem('salud-animal_supplier_credit_terms', JSON.stringify(updated));
+      localStorage.setItem('salud_animal_supplier_credit_terms', JSON.stringify(updated));
       return updated;
     });
   };
