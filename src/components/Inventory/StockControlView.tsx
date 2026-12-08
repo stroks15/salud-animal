@@ -7,6 +7,7 @@ import { AppConfirmModal } from '../Common/AppConfirmModal';
 import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
 import { NewInvoiceDrawer } from '../Suppliers/NewInvoiceDrawer';
 import { Pagination } from '../Common/Pagination';
+import { exportToCsv, type CsvColumn } from '../../utils/csvExport';
 
 interface StockControlViewProps {
   products: Product[];
@@ -229,6 +230,40 @@ export const StockControlView: React.FC<StockControlViewProps> = ({
     return filteredProducts.slice(start, start + productPageSize);
   }, [filteredProducts, productPage, productPageSize]);
 
+  // Exportación a Excel (CSV) del inventario visible: productos físicos con
+  // los filtros de categoría y búsqueda ya aplicados, o el catálogo de
+  // servicios cuando está activo ese submódulo.
+  const handleExportStockCsv = () => {
+    if (activeSubmodule === 'productos-fisicos') {
+      const columnas: CsvColumn<Product>[] = [
+        { header: 'SKU', value: (p) => p.sku },
+        { header: 'Nombre', value: (p) => p.name },
+        { header: 'Categoría', value: (p) => p.category },
+        { header: 'Stock actual', value: (p) => p.currentStock },
+        { header: 'Stock mínimo', value: (p) => p.minStock },
+        { header: 'Precio (MXN)', value: (p) => p.price },
+        { header: 'Código de barras', value: (p) => p.barcode || '' },
+        {
+          header: 'Estado de stock',
+          value: (p) => (p.currentStock <= 0 ? 'Sin stock' : p.currentStock <= p.minStock ? 'Stock bajo' : 'En stock'),
+        },
+        { header: 'Última actualización de precio', value: (p) => p.priceLastUpdated || '' },
+      ];
+      exportToCsv('inventario-productos', columnas, filteredProducts);
+    } else {
+      const columnas: CsvColumn<ServiceCatalogItem>[] = [
+        { header: 'Nombre', value: (s) => s.name },
+        { header: 'Categoría', value: (s) => s.category },
+        { header: 'Descripción', value: (s) => s.description },
+        { header: 'Cantidad', value: (s) => s.quantity },
+        { header: 'Precio (MXN)', value: (s) => s.price },
+        { header: 'Estado', value: (s) => (s.isActive ? 'Activo' : 'Inactivo') },
+        { header: 'Última actualización de precio', value: (s) => s.priceLastUpdated },
+      ];
+      exportToCsv('inventario-servicios', columnas, servicesCatalog);
+    }
+  };
+
   const paginatedServices = useMemo(() => {
     const start = (servicePage - 1) * servicePageSize;
     return servicesCatalog.slice(start, start + servicePageSize);
@@ -386,6 +421,15 @@ export const StockControlView: React.FC<StockControlViewProps> = ({
         {activeSubmodule === 'productos-fisicos' ? (
           <div className="flex items-center flex-wrap gap-sm">
             <button
+              type="button"
+              onClick={handleExportStockCsv}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white transition-colors px-4 py-2.5 rounded-xl font-label-md text-xs flex items-center gap-1.5 shadow-sm font-semibold cursor-pointer"
+              title="Descargar el inventario visible en CSV para abrir en Excel"
+            >
+              <span className="material-symbols-outlined text-[16px]">download</span>
+              <span>Exportar a Excel (CSV)</span>
+            </button>
+            <button
               onClick={() => {
                 if (selectedProductIds.length > 0) {
                   setInflationScope('selected');
@@ -427,6 +471,15 @@ export const StockControlView: React.FC<StockControlViewProps> = ({
           </div>
         ) : (
           <div className="flex items-center flex-wrap gap-sm">
+            <button
+              type="button"
+              onClick={handleExportStockCsv}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white transition-colors px-4 py-2.5 rounded-xl font-label-md text-xs flex items-center gap-1.5 shadow-sm font-semibold cursor-pointer"
+              title="Descargar el catálogo de servicios en CSV para abrir en Excel"
+            >
+              <span className="material-symbols-outlined text-[16px]">download</span>
+              <span>Exportar a Excel (CSV)</span>
+            </button>
             <button
               onClick={() => {
                 if (selectedServiceIds.length > 0) {

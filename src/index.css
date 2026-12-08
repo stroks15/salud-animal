@@ -38,6 +38,182 @@
   display: none;
 }
 
+/* ============================================================
+   Modo noche (clase `dark` en <html>, ver src/utils/theme.ts)
+   ------------------------------------------------------------
+   Estas reglas oscurecen las superficies de la paleta de la
+   clínica y los colores por defecto de Tailwind que usan las
+   vistas, sin tocar los componentes: fondo, tarjetas, bordes,
+   texto y campos de formulario. Los botones y acentos azules
+   (#2563EB) se conservan porque el texto blanco sobre ellos
+   sigue siendo legible (contraste 5.2:1).
+   ============================================================ */
+.dark {
+  color-scheme: dark;
+}
+
+.dark html,
+.dark body {
+  background-color: #0F172A;
+  color: #F1F5F9;
+}
+
+/* Fondos de la paleta de la clínica */
+.dark .bg-surface,
+.dark .bg-surface-container-low,
+.dark .bg-background {
+  background-color: #0F172A;
+}
+.dark .bg-surface-container-lowest,
+.dark .bg-surface-container,
+.dark .bg-surface-bright,
+.dark .bg-surface-variant,
+.dark .bg-white,
+.dark .bg-slate-100,
+.dark .bg-gray-100 {
+  background-color: #1E293B;
+}
+.dark .bg-surface-container-high,
+.dark .bg-surface-container-highest,
+.dark .bg-primary-fixed,
+.dark .bg-secondary-fixed,
+.dark .bg-secondary-container,
+.dark .bg-blue-100 {
+  background-color: #1E3A5F;
+}
+.dark .bg-tertiary-fixed {
+  background-color: #334155;
+}
+.dark .bg-tertiary-fixed-dim {
+  background-color: #475569;
+}
+.dark .bg-tertiary-container {
+  background-color: #1E293B;
+}
+.dark .bg-primary-container {
+  background-color: #172554;
+}
+.dark .bg-error-container,
+.dark .bg-red-100 {
+  background-color: #450A0A;
+}
+.dark .bg-green-100 {
+  background-color: #14532D;
+}
+.dark .bg-amber-100 {
+  background-color: #451A03;
+}
+
+/* Fondos al pasar el cursor (variantes hover de la paleta) */
+.dark .hover\:bg-surface-container-high:hover {
+  background-color: #334155;
+}
+.dark .hover\:bg-surface-container:hover,
+.dark .hover\:bg-surface-container-low:hover {
+  background-color: #1E293B;
+}
+.dark .hover\:bg-error-container\/30:hover {
+  background-color: rgb(69 10 10 / 0.3);
+}
+
+/* Texto de la paleta de la clínica */
+.dark .text-on-surface,
+.dark .text-on-tertiary-fixed,
+.dark .text-slate-800,
+.dark .text-gray-800 {
+  color: #F1F5F9;
+}
+.dark .text-on-surface-variant,
+.dark .text-on-tertiary-fixed-variant,
+.dark .text-on-tertiary-container,
+.dark .text-slate-600,
+.dark .text-gray-600 {
+  color: #CBD5E1;
+}
+.dark .text-slate-500,
+.dark .text-gray-500,
+.dark .text-outline {
+  color: #94A3B8;
+}
+.dark .text-slate-700,
+.dark .text-gray-700 {
+  color: #E2E8F0;
+}
+.dark .text-slate-900,
+.dark .text-gray-900 {
+  color: #F8FAFC;
+}
+/* Azules oscuros de la paleta -> azules claros para seguir legibles */
+.dark .text-primary,
+.dark .text-secondary {
+  color: #60A5FA;
+}
+.dark .text-on-primary-fixed-variant {
+  color: #93C5FD;
+}
+.dark .text-on-primary-fixed,
+.dark .text-on-secondary-fixed {
+  color: #DBEAFE;
+}
+.dark .text-on-secondary-container,
+.dark .text-on-secondary-fixed-variant {
+  color: #BFDBFE;
+}
+.dark .text-on-error-container {
+  color: #FECACA;
+}
+.dark .text-error,
+.dark .text-red-600,
+.dark .text-red-700 {
+  color: #F87171;
+}
+.dark .text-green-600,
+.dark .text-green-700 {
+  color: #4ADE80;
+}
+.dark .text-amber-600,
+.dark .text-amber-700 {
+  color: #FBBF24;
+}
+
+/* Bordes de la paleta y por defecto */
+.dark .border-outline-variant,
+.dark .border-slate-200,
+.dark .border-gray-200 {
+  border-color: #334155;
+}
+.dark .border-outline,
+.dark .border-slate-300,
+.dark .border-gray-300 {
+  border-color: #475569;
+}
+.dark .divide-outline-variant > :not([hidden]) ~ :not([hidden]) {
+  border-color: #334155;
+}
+.dark .border-white\/60 {
+  border-color: rgb(255 255 255 / 0.2);
+}
+
+/* Tablas */
+.dark table,
+.dark th,
+.dark td {
+  border-color: #334155;
+}
+
+/* Campos de formulario */
+.dark input:not([type="checkbox"]):not([type="radio"]),
+.dark select,
+.dark textarea {
+  background-color: #1E293B;
+  color: #F1F5F9;
+  border-color: #475569;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #94A3B8;
+}
+
 @media print {
   @page {
     margin: 10mm;

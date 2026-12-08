@@ -8,6 +8,7 @@ export const MODULE_SUBMODULE_MAP: Record<ActiveModule, string[]> = {
   inventario: ['productos-fisicos', 'servicios-catalogo'],
   cobros: ['nueva-facturacion', 'historial-cobros'],
   whatsapp: ['mensajeria'],
+  usuarios: ['usuarios'],
   finanzas: ['resumen']
 };
 

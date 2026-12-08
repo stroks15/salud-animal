@@ -13,6 +13,7 @@ import { TutoresView } from './components/Patient/TutoresView';
 import { CobrosView } from './components/Billing/CobrosView';
 import { ChatPage } from './pages/ChatPage';
 import { FinanceView } from './components/Finance/FinanceView';
+import { UsersView } from './components/Users/UsersView';
 import { LoginPage } from './components/Auth/LoginPage';
 import { UserSession, saveUserSession, loadSavedUserSession, clearUserSession } from './domain/services/authService';
 import { resolveShortcutNavigationTarget } from './domain/services/navigationService';
@@ -117,10 +118,22 @@ import {
 } from './domain/services/supabaseService';
 import { deleteAppointmentFromList } from './domain/services/agendaService';
 
+import { getInitialTheme, applyTheme, toggleTheme, ThemePreference } from './utils/theme';
 import { AppNotificationModal } from './components/Common/AppNotificationModal';
 import { LowStockAlertModal } from './components/Inventory/LowStockAlertModal';
 
 export const App: React.FC = () => {
+  // Modo día/noche: preferencia guardada o, si no hay, la del sistema.
+  const [theme, setTheme] = useState<ThemePreference>(getInitialTheme);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme(prev => toggleTheme(prev));
+  }, []);
+
   const [userSession, setUserSession] = useState<UserSession | null>(loadSavedUserSession);
   const [showLowStockModal, setShowLowStockModal] = useState<boolean>(false);
   const [activeModule, setActiveModuleState] = useState<ActiveModule>('pacientes');
@@ -934,6 +947,7 @@ export const App: React.FC = () => {
     voucherUrl?: string;
     posNumber?: string;
     customInvoiceNumber?: string;
+    terminalFolio?: string;
   }) => {
     const pat = patients.find(p => p.id === data.patientId) || selectedPatient;
     const result = processCheckout({
@@ -948,7 +962,8 @@ export const App: React.FC = () => {
       voucherName: data.voucherName,
       voucherUrl: data.voucherUrl,
       posNumber: data.posNumber,
-      customInvoiceNumber: data.customInvoiceNumber
+      customInvoiceNumber: data.customInvoiceNumber,
+      terminalFolio: data.terminalFolio
     });
     setReceipts(prev => [result.receipt, ...prev]);
     setProducts(result.updatedProducts);
@@ -1002,7 +1017,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-surface-container-low text-on-surface flex flex-col font-body-md antialiased overflow-hidden">
+    <div className="min-h-screen bg-surface-container-low text-on-surface flex flex-col font-body-md antialiased overflow-hidden dark:bg-slate-950 dark:text-slate-100">
       {/* Fixed Header with Top Submodules */}
       <Header
         activeModule={activeModule}
@@ -1015,6 +1030,8 @@ export const App: React.FC = () => {
         onOpenMobileNav={() => setIsMobileNavOpen(true)}
         lowStockCount={getLowStockAlerts(products).length}
         onToggleAlerts={() => setShowLowStockModal(prev => !prev)}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
       />
 
       {/* Fixed Left Sidebar with Main Modules (off-canvas drawer on mobile) */}
@@ -1043,7 +1060,7 @@ export const App: React.FC = () => {
         isMobile ? 'pl-0' : (isSidebarCollapsed ? 'pl-16' : 'pl-64')
       }`}>
         {/* Dynamic Main Workspace Container */}
-        <main className="flex-1 h-full overflow-hidden flex flex-col p-md bg-surface-container-low">
+        <main className="flex-1 h-full overflow-hidden flex flex-col p-md bg-surface-container-low dark:bg-slate-950">
           <div className="flex-1 h-full overflow-hidden flex flex-col">
             {/* Module: Proveedores */}
             {activeModule === 'proveedores' && (
@@ -1262,6 +1279,14 @@ export const App: React.FC = () => {
                 expenses={expenses}
                 payments={payments}
                 bills={supplierBills}
+              />
+            )}
+
+            {/* Module: Usuarios (solo Administrador, controlado por RBAC) */}
+            {activeModule === 'usuarios' && (
+              <UsersView
+                currentUsername={userSession.username}
+                currentRole={userSession.role}
               />
             )}
 

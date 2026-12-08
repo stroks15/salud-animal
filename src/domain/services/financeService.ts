@@ -69,7 +69,8 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   efectivo: 'Efectivo',
   tarjeta: 'Tarjeta',
   transferencia: 'Transferencia',
-  'cuenta-corriente': 'Cuenta corriente'
+  'cuenta-corriente': 'Cuenta corriente',
+  'terminal-mercado-pago': 'Terminal Mercado Pago'
 };
 
 export function getTotalPaidForBillLocal(payments: SupplierPayment[], billId: string): number {

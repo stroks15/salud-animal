@@ -1,4 +1,10 @@
 import { supabase } from '../supabaseClient';
+import {
+  ensureSeededUsers,
+  findLocalUserByLogin,
+  hasLocalUsersStore,
+  verifyPassword
+} from './userManagementService';
 
 export interface UserSession {
   username: string;
@@ -99,7 +105,35 @@ export async function authenticateUser(email: string, pass: string): Promise<Use
 
   if (!cleanEmail || !cleanPass) return null;
 
-  // 1) Cuentas demo locales (funcionan sin Supabase).
+  // 1) Usuarios locales gestionados en la app (incluye las 3 cuentas demo
+  // sembradas). Si el usuario existe en el almacén local, solo vale su
+  // contraseña guardada (con hash): así cambiar o restablecer la contraseña
+  // en la sección Usuarios sí tiene efecto y el fallback demo no lo anula.
+  // Si el demo está desactivado (VITE_DEMO_LOGIN=false) y aún no hay
+  // almacén local, se salta este paso y se va directo a Supabase Auth.
+  try {
+    if (DEMO_LOGIN_ENABLED || hasLocalUsersStore()) {
+      if (!hasLocalUsersStore()) {
+        await ensureSeededUsers();
+      }
+      const localUser = findLocalUserByLogin(cleanEmail);
+      if (localUser) {
+        if (!localUser.isActive) return null;
+        const ok = await verifyPassword(cleanPass, localUser.passwordHash);
+        if (!ok) return null;
+        return {
+          username: localUser.email,
+          name: localUser.name,
+          role: localUser.role,
+          roleLabel: localUser.roleLabel
+        };
+      }
+    }
+  } catch {
+    // Si el almacén local falla, se sigue con el fallback demo y Supabase.
+  }
+
+  // 2) Cuentas demo locales (funcionan sin Supabase).
   const demo = findDemoUser(cleanEmail, cleanPass);
   if (demo) {
     return {
@@ -110,7 +144,7 @@ export async function authenticateUser(email: string, pass: string): Promise<Use
     };
   }
 
-  // 2) Autenticación con Supabase Auth cuando está configurado (o mockeado
+  // 3) Autenticación con Supabase Auth cuando está configurado (o mockeado
   // en tests). Sin Supabase, el cliente placeholder rechaza y se devuelve null.
   try {
     const { data, error } = await supabase.auth.signInWithPassword({

@@ -240,6 +240,125 @@ describe('billingService', () => {
     });
   });
 
+  describe('processCheckout con Terminal Mercado Pago', () => {
+    const productsCatalog: Product[] = [
+      {
+        id: 'prod-1',
+        sku: 'VET-MED-001',
+        name: 'Antibiótico Amoxicilina 500mg',
+        category: 'Medicamentos',
+        currentStock: 10,
+        minStock: 2,
+        price: 850
+      }
+    ];
+
+    const items: BillItem[] = [
+      {
+        id: 'item-1',
+        type: 'service',
+        referenceId: 'srv-1',
+        description: 'Consulta General',
+        quantity: 1,
+        unitPrice: 3500,
+        discountPercent: 0,
+        subtotal: 3500
+      }
+    ];
+
+    it('guarda el folio de la terminal en el recibo cuando se cobra con Terminal Mercado Pago', () => {
+      const result = processCheckout({
+        patientId: 'p1',
+        patientName: 'Rocky',
+        ownerName: 'Carlos Mendoza',
+        documentType: 'recibo',
+        emitFactura: false,
+        paymentMethod: 'terminal-mercado-pago',
+        terminalFolio: 'MP-987654',
+        items,
+        productsCatalog
+      });
+
+      expect(result.receipt.paymentMethod).toBe('terminal-mercado-pago');
+      expect(result.receipt.terminalFolio).toBe('MP-987654');
+      expect(result.receipt.total).toBeGreaterThan(0);
+    });
+
+    it('cobra con Terminal Mercado Pago sin folio y el recibo queda sin folio', () => {
+      const result = processCheckout({
+        patientId: 'p1',
+        patientName: 'Rocky',
+        ownerName: 'Carlos Mendoza',
+        documentType: 'recibo',
+        emitFactura: false,
+        paymentMethod: 'terminal-mercado-pago',
+        items,
+        productsCatalog
+      });
+
+      expect(result.receipt.paymentMethod).toBe('terminal-mercado-pago');
+      expect(result.receipt.terminalFolio).toBeUndefined();
+      expect(result.receipt.total).toBeGreaterThan(0);
+    });
+
+    it('ignora un folio en blanco y lo deja sin definir', () => {
+      const result = processCheckout({
+        patientId: 'p1',
+        patientName: 'Rocky',
+        ownerName: 'Carlos Mendoza',
+        documentType: 'recibo',
+        emitFactura: false,
+        paymentMethod: 'terminal-mercado-pago',
+        terminalFolio: '   ',
+        items,
+        productsCatalog
+      });
+
+      expect(result.receipt.terminalFolio).toBeUndefined();
+    });
+
+    it('los métodos existentes no guardan folio de terminal', () => {
+      const enEfectivo = processCheckout({
+        patientId: 'p1',
+        patientName: 'Rocky',
+        ownerName: 'Carlos Mendoza',
+        documentType: 'recibo',
+        emitFactura: false,
+        paymentMethod: 'efectivo',
+        items,
+        productsCatalog
+      });
+      expect(enEfectivo.receipt.paymentMethod).toBe('efectivo');
+      expect(enEfectivo.receipt.terminalFolio).toBeUndefined();
+
+      const conTarjeta = processCheckout({
+        patientId: 'p1',
+        patientName: 'Rocky',
+        ownerName: 'Carlos Mendoza',
+        documentType: 'recibo',
+        emitFactura: false,
+        paymentMethod: 'tarjeta',
+        items,
+        productsCatalog
+      });
+      expect(conTarjeta.receipt.paymentMethod).toBe('tarjeta');
+      expect(conTarjeta.receipt.terminalFolio).toBeUndefined();
+
+      const porTransferencia = processCheckout({
+        patientId: 'p1',
+        patientName: 'Rocky',
+        ownerName: 'Carlos Mendoza',
+        documentType: 'recibo',
+        emitFactura: false,
+        paymentMethod: 'transferencia',
+        items,
+        productsCatalog
+      });
+      expect(porTransferencia.receipt.paymentMethod).toBe('transferencia');
+      expect(porTransferencia.receipt.terminalFolio).toBeUndefined();
+    });
+  });
+
   describe('formatPriceInputDisplay and parsePriceInput', () => {
     it('formatPriceInputDisplay should return empty string for 0, undefined, null or NaN', () => {
       expect(formatPriceInputDisplay(0)).toBe('');

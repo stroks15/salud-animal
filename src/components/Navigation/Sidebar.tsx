@@ -10,6 +10,7 @@ export type ActiveModule =
   | 'inventario'
   | 'cobros'
   | 'finanzas'
+  | 'usuarios'
   | 'whatsapp';
 
 interface SidebarProps {
@@ -50,6 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     { id: 'inventario', label: 'Inventario', icon: 'inventory_2' },
     { id: 'cobros', label: 'Cobros', icon: 'point_of_sale' },
     { id: 'finanzas', label: 'Finanzas', icon: 'account_balance' },
+    { id: 'usuarios', label: 'Usuarios', icon: 'group' },
     { id: 'whatsapp', label: 'WhatsApp', icon: 'chat' },
     { id: 'proveedores', label: 'Proveedores', icon: 'local_shipping' },
   ];
@@ -81,13 +83,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
       <aside className={`fixed left-0 ${isMobile ? mobileTopOffset : 'top-16'} bottom-0 ${
         collapsed ? 'w-16' : 'w-64'
-      } bg-surface-container-lowest ${isMobile ? 'z-50 shadow-xl' : 'z-30 shadow-md'} flex flex-col border-r border-outline-variant transition-all duration-300`}>
+      } bg-surface-container-lowest dark:bg-slate-900 ${isMobile ? 'z-50 shadow-xl' : 'z-30 shadow-md'} flex flex-col border-r border-outline-variant dark:border-slate-700 transition-all duration-300`}>
         {/* Floating Edge Collapse / Expand Toggle Button (solo escritorio) */}
         {!isMobile && onToggleCollapse && (
           <button
             onClick={onToggleCollapse}
             aria-label={collapsed ? "Expandir barra lateral" : "Colapsar barra lateral"}
-            className="absolute -right-3.5 top-1/2 -translate-y-1/2 z-50 bg-surface-container-lowest border border-outline-variant shadow-md text-primary rounded-full p-1.5 hover:bg-primary hover:text-white transition-all cursor-pointer flex items-center justify-center"
+            className="absolute -right-3.5 top-1/2 -translate-y-1/2 z-50 bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant dark:border-slate-700 shadow-md text-primary rounded-full p-1.5 hover:bg-primary hover:text-white transition-all cursor-pointer flex items-center justify-center"
             title={collapsed ? "Expandir barra lateral" : "Colapsar barra lateral"}
           >
             <span className="material-symbols-outlined text-[16px]">
@@ -97,9 +99,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         )}
 
       {/* Header Title */}
-      <div className={`p-md border-b border-outline-variant flex items-center justify-between ${collapsed ? 'px-xs text-center' : 'px-lg'}`}>
+      <div className={`p-md border-b border-outline-variant dark:border-slate-700 flex items-center justify-between ${collapsed ? 'px-xs text-center' : 'px-lg'}`}>
         {!collapsed ? (
-          <h2 className="font-label-md text-on-surface-variant text-xs font-semibold truncate">
+          <h2 className="font-label-md text-on-surface-variant dark:text-slate-300 text-xs font-semibold truncate">
             Módulos del sistema
           </h2>
         ) : (
@@ -108,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         {isMobile && (
           <button
             onClick={onCloseMobile}
-            className="text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high rounded-xl min-h-[44px] min-w-[44px] flex items-center justify-center p-2 transition-colors cursor-pointer"
+            className="text-on-surface-variant dark:text-slate-300 hover:text-on-surface dark:hover:text-white hover:bg-surface-container-high dark:hover:bg-slate-800 rounded-xl min-h-[44px] min-w-[44px] flex items-center justify-center p-2 transition-colors cursor-pointer"
             title="Cerrar menú"
             aria-label="Cerrar menú de módulos"
           >
@@ -120,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       {/* Navigation Buttons */}
       <nav className="flex-1 py-sm overflow-y-auto flex flex-col gap-1 px-2">
         {!collapsed && (
-          <div className="px-md mb-xs text-on-surface-variant font-label-sm text-[11px] font-medium">
+          <div className="px-md mb-xs text-on-surface-variant dark:text-slate-400 font-label-sm text-[11px] font-medium">
             Navegación principal
           </div>
         )}
@@ -135,10 +137,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               title={mod.label}
               className={`w-full flex items-center min-h-[44px] ${
                 collapsed ? 'justify-center p-2.5' : 'gap-md px-md py-2.5'
-              } rounded-xl text-left transition-all font-body-md text-sm ${
+              } rounded-xl text-left transition-all font-body-md text-sm dark:text-slate-200 ${
                 isActive
                   ? 'bg-primary text-on-primary shadow-sm font-semibold'
-                  : 'text-on-surface hover:bg-surface-container-high font-medium'
+                  : 'text-on-surface hover:bg-surface-container-high dark:hover:bg-slate-800 font-medium'
               }`}
             >
               <span className={`material-symbols-outlined text-[20px] ${isActive ? 'text-on-primary' : 'text-primary'}`} aria-hidden="true">
@@ -151,16 +153,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       </nav>
 
       {/* User Profile & Logout Footer */}
-      <div className="p-sm border-t border-outline-variant flex flex-col gap-xs">
+      <div className="p-sm border-t border-outline-variant dark:border-slate-700 flex flex-col gap-xs">
         {!collapsed ? (
           <>
-            <div className="bg-surface-container text-on-surface-variant p-sm px-md rounded-xl text-[11px]">
+            <div className="bg-surface-container dark:bg-slate-800 text-on-surface-variant p-sm px-md rounded-xl text-[11px]">
               <p className="font-medium text-on-surface">Clínica Veterinaria Salud Animal</p>
               <p className="font-medium text-primary">Abierta 24 horas</p>
             </div>
 
             {/* User Card */}
-            <div className="bg-surface-container-low p-xs px-sm rounded-xl flex items-center justify-between border border-outline-variant/40 min-h-[44px]">
+            <div className="bg-surface-container-low dark:bg-slate-800 p-xs px-sm rounded-xl flex items-center justify-between border border-outline-variant/40 dark:border-slate-700/60 min-h-[44px]">
               <div className="flex items-center gap-xs min-w-0">
                 <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary shrink-0 shadow-sm">
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">person</span>
@@ -175,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 onClick={handleLogoutClick}
                 aria-label="Cerrar sesión"
                 title="Cerrar sesión"
-                className="p-2.5 text-on-surface-variant hover:text-error hover:bg-error-container/30 rounded-xl transition-colors shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer"
+                className="p-2.5 text-on-surface-variant dark:text-slate-300 hover:text-error hover:bg-error-container/30 dark:hover:bg-red-950/60 rounded-xl transition-colors shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
               </button>
@@ -190,7 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               onClick={handleLogoutClick}
               aria-label="Cerrar sesión"
               title="Cerrar sesión"
-              className="p-2.5 text-on-surface-variant hover:text-error hover:bg-error-container/30 rounded-xl transition-colors flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer"
+              className="p-2.5 text-on-surface-variant dark:text-slate-300 hover:text-error hover:bg-error-container/30 dark:hover:bg-red-950/60 rounded-xl transition-colors flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">logout</span>
             </button>
