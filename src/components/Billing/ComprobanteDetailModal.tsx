@@ -1,6 +1,14 @@
 import React from 'react';
-import { TutorAccountMovement, BillReceipt } from '../../domain/types';
+import { TutorAccountMovement, BillReceipt, PaymentMethod } from '../../domain/types';
 import { formatDate } from '../../utils/dateUtils';
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  efectivo: 'Efectivo',
+  tarjeta: 'Tarjeta',
+  transferencia: 'Transferencia',
+  'cuenta-corriente': 'Cuenta corriente',
+  'terminal-mercado-pago': 'Terminal Mercado Pago'
+};
 
 interface ComprobanteDetailModalProps {
   isOpen: boolean;
@@ -99,7 +107,7 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
             <div>
               <span className="text-[10px] text-slate-500 font-semibold block uppercase tracking-wider">Medio</span>
               <span className="font-semibold text-purple-800 bg-purple-100/80 px-2 py-0.5 rounded-md text-[11px] inline-block">
-                Cuenta Corriente
+                {receipt?.paymentMethod ? (PAYMENT_METHOD_LABELS[receipt.paymentMethod] || receipt.paymentMethod) : 'Cuenta Corriente'}
               </span>
             </div>
           </div>
@@ -113,6 +121,19 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
               </div>
               <div className="font-mono text-[11px] text-emerald-800">
                 Folio: <strong>{receipt.fiscalFolio}</strong> {receipt.fiscalFolioVigencia ? `(Vigencia: ${receipt.fiscalFolioVigencia})` : ''}
+              </div>
+            </div>
+          )}
+
+          {/* Folio / autorización de la terminal de Mercado Pago si existe */}
+          {receipt?.terminalFolio && (
+            <div className="flex items-center justify-between bg-sky-50 border border-sky-200 text-sky-900 px-4 py-2.5 rounded-xl text-xs font-medium">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-sky-600 text-[18px]">point_of_sale</span>
+                <span>Terminal Mercado Pago</span>
+              </div>
+              <div className="font-mono text-[11px] text-sky-800">
+                Folio / autorización: <strong>{receipt.terminalFolio}</strong>
               </div>
             </div>
           )}

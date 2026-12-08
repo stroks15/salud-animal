@@ -15,6 +15,8 @@ interface HeaderProps {
   onOpenMobileNav?: () => void;
   lowStockCount?: number;
   onToggleAlerts?: () => void;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = React.memo(({
@@ -27,9 +29,12 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   isMobile = false,
   onOpenMobileNav,
   lowStockCount = 0,
-  onToggleAlerts
+  onToggleAlerts,
+  theme = 'light',
+  onToggleTheme
 }) => {
   const submodules = getSubmodulesForModule(activeModule);
+  const isDark = theme === 'dark';
 
   const submoduleButtons = submodules.map((sub) => {
     const isActive = activeSubmodule === sub.id;
@@ -49,6 +54,17 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     );
   });
 
+  const themeButton = (
+    <button
+      onClick={onToggleTheme}
+      className="text-on-primary hover:bg-primary dark:hover:bg-white/10 p-2 min-h-[44px] min-w-[44px] rounded-full transition-colors flex items-center justify-center cursor-pointer"
+      title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+      aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+    >
+      <span className="material-symbols-outlined text-[22px]" aria-hidden="true">{isDark ? 'light_mode' : 'dark_mode'}</span>
+    </button>
+  );
+
   const notificationsButton = (
     <button
       onClick={onToggleAlerts}
@@ -67,7 +83,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
   if (isMobile) {
     return (
-      <header className="fixed top-0 left-0 right-0 bg-primary-container z-30 shadow-lg flex flex-col">
+      <header className="fixed top-0 left-0 right-0 bg-primary-container dark:bg-on-primary-fixed z-30 shadow-lg flex flex-col">
         {/* Fila 1: Menú hamburguesa, marca y notificaciones */}
         <div className="h-16 shrink-0 flex items-center justify-between pr-md">
           <div className="h-full flex items-center gap-xs px-sm">
@@ -81,7 +97,10 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             </button>
             <span className="font-headline-sm text-on-primary text-[19px] font-bold truncate">Salud Animal</span>
           </div>
-          {notificationsButton}
+          <div className="flex items-center gap-1 shrink-0">
+            {themeButton}
+            {notificationsButton}
+          </div>
         </div>
 
         {/* Fila 2: Submódulos a todo el ancho, con scroll horizontal fluido y sin cortar texto */}
@@ -95,9 +114,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   }
 
   return (
-    <header className="fixed top-0 left-0 right-0 h-16 bg-primary-container z-30 flex items-center justify-between shadow-lg pr-md">
+    <header className="fixed top-0 left-0 right-0 h-16 bg-primary-container dark:bg-on-primary-fixed z-30 flex items-center justify-between shadow-lg pr-md">
       {/* Brand / Logo Section (Abarca el ancho de la sidebar y se separa con línea blanca) */}
-      <div className={`h-full flex items-center gap-xs border-r border-white/60 transition-all duration-300 shrink-0 ${
+      <div className={`h-full flex items-center gap-xs border-r border-white/60 dark:border-white/20 transition-all duration-300 shrink-0 ${
         isSidebarCollapsed ? 'w-16 justify-center px-xs' : 'w-64 px-md justify-start'
       }`}>
         <span className="font-headline-sm text-on-primary text-[19px] font-bold truncate">
@@ -112,6 +131,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
       {/* Notifications Bell Button */}
       <div className="flex items-center gap-sm shrink-0">
+        {themeButton}
         {notificationsButton}
       </div>
     </header>

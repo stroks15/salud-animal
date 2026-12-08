@@ -3,12 +3,12 @@ import { ActiveModule } from '../../components/Navigation/Sidebar';
 export type UserRoleType = 'Administrador' | 'Veterinario' | 'Recepcion';
 
 // Roles de Clínica Veterinaria Salud Animal:
-// - Carlos (Administrador): todo, incluido Finanzas.
+// - Carlos (Administrador): todo, incluido Finanzas y Usuarios.
 // - Veterinario: pacientes, clínica, cobros y WhatsApp.
 // - Luis (Recepción): pacientes, peluquería, inventario, cobros, finanzas,
 //   WhatsApp y proveedores (registra cobros, gastos y pagos).
 const ROLE_MODULE_PERMISSIONS: Record<UserRoleType, ActiveModule[]> = {
-  Administrador: ['pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'whatsapp', 'proveedores'],
+  Administrador: ['pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'usuarios', 'whatsapp', 'proveedores'],
   Veterinario: ['pacientes', 'clinica', 'cobros', 'whatsapp'],
   Recepcion: ['pacientes', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'whatsapp', 'proveedores']
 };

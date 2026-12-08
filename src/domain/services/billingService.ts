@@ -67,6 +67,7 @@ export interface CheckoutParams {
   documentType: DocumentType;
   emitFactura: boolean;
   paymentMethod: PaymentMethod;
+  terminalFolio?: string; // Folio / autorización de la terminal de Mercado Pago
   applyTax?: boolean;
   taxRate?: number;
   items: BillItem[];
@@ -91,6 +92,7 @@ export function processCheckout(params: CheckoutParams): CheckoutResult {
     documentType,
     emitFactura,
     paymentMethod,
+    terminalFolio,
     items,
     productsCatalog,
     voucherName,
@@ -148,6 +150,7 @@ export function processCheckout(params: CheckoutParams): CheckoutResult {
     fiscalFolio,
     fiscalFolioVigencia,
     paymentMethod,
+    terminalFolio: terminalFolio?.trim() || undefined,
     items: [...items],
     subtotal: summary.subtotal,
     discountTotal: summary.discountTotal,

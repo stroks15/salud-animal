@@ -9,6 +9,7 @@ import {
   formatMonthLabel
 } from '../../domain/services/financeService';
 import { formatMXN, formatDateMX } from '../../config/clinic';
+import { exportToCsv, type CsvColumn } from '../../utils/csvExport';
 
 interface FinanceViewProps {
   receipts: BillReceipt[];
@@ -64,6 +65,56 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   const hasData = receipts.length + expenses.length + payments.length + bills.length > 0;
   const utilidadPositiva = summary.utilidad >= 0;
 
+  // Exportación a Excel (CSV) de los movimientos del periodo seleccionado:
+  // cobros como ingresos, gastos y pagos a proveedores como egresos.
+  // Los montos van como números (sin símbolo) para poder sumarlos en Excel.
+  const handleExportFinanceCsv = () => {
+    interface FilaMovimiento {
+      fecha: string;
+      tipo: string;
+      concepto: string;
+      detalle: string;
+      ingreso: number | '';
+      egreso: number | '';
+    }
+    const enMes = (d: string) => !monthKey || d.substring(0, 7) === monthKey;
+    const filas: FilaMovimiento[] = [
+      ...receipts.filter((r) => enMes(r.date)).map((r) => ({
+        fecha: formatDateMX(r.date),
+        tipo: 'Cobro (ingreso)',
+        concepto: r.patientName || r.ownerName || r.clientName || 'Cobro',
+        detalle: `${r.receiptNumber}${r.paymentMethod ? ` · ${r.paymentMethod}` : ''}`,
+        ingreso: r.total,
+        egreso: '' as const,
+      })),
+      ...expenses.filter((e) => enMes(e.date)).map((e) => ({
+        fecha: formatDateMX(e.date),
+        tipo: 'Gasto (egreso)',
+        concepto: e.description,
+        detalle: `${e.category}${e.allocation ? ` · ${e.allocation}` : ''}${e.paymentMethod ? ` · ${e.paymentMethod}` : ''}`,
+        ingreso: '' as const,
+        egreso: e.amount,
+      })),
+      ...payments.filter((p) => enMes(p.date)).map((p) => ({
+        fecha: formatDateMX(p.date),
+        tipo: 'Pago a proveedor (egreso)',
+        concepto: p.supplierName,
+        detalle: `Factura ${p.billInvoiceNumber}${p.paymentMethod ? ` · ${p.paymentMethod}` : ''}`,
+        ingreso: '' as const,
+        egreso: p.amount,
+      })),
+    ];
+    const columnas: CsvColumn<FilaMovimiento>[] = [
+      { header: 'Fecha', value: (r) => r.fecha },
+      { header: 'Tipo', value: (r) => r.tipo },
+      { header: 'Concepto', value: (r) => r.concepto },
+      { header: 'Detalle', value: (r) => r.detalle },
+      { header: 'Ingreso (MXN)', value: (r) => r.ingreso },
+      { header: 'Egreso (MXN)', value: (r) => r.egreso },
+    ];
+    exportToCsv('finanzas-movimientos', columnas, filas);
+  };
+
   const kpi = (label: string, value: string, sub: string, accent: string) => (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col gap-1">
       <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>
@@ -82,19 +133,30 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             y los pagos a proveedores son egresos.
           </p>
         </div>
-        <select
-          value={selectedMonth}
-          onChange={(e) => setSelectedMonth(e.target.value)}
-          className="bg-white border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-[#2563EB] cursor-pointer"
-          aria-label="Filtrar por mes"
-        >
-          <option value="todos">Todos los meses</option>
-          {availableMonths.map((m) => (
-            <option key={m} value={m}>
-              {formatMonthLabel(m)}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportFinanceCsv}
+            className="bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl py-2.5 px-3 text-sm font-semibold outline-none cursor-pointer flex items-center gap-1.5"
+            title="Descargar los movimientos del periodo en CSV para abrir en Excel"
+          >
+            <span className="material-symbols-outlined text-[18px]">download</span>
+            Exportar a Excel (CSV)
+          </button>
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="bg-white border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-[#2563EB] cursor-pointer"
+            aria-label="Filtrar por mes"
+          >
+            <option value="todos">Todos los meses</option>
+            {availableMonths.map((m) => (
+              <option key={m} value={m}>
+                {formatMonthLabel(m)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {!hasData && (
@@ -161,7 +223,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               {byMethod.map((m) => (
                 <li key={m.method} className="flex items-center justify-between text-sm">
                   <span className="text-slate-700">
-                    {m.label} <span className="text-slate-400">· {m.count} cobros</span>
+                    {m.method === 'terminal-mercado-pago' ? 'Terminal Mercado Pago' : m.label} <span className="text-slate-400">· {m.count} cobros</span>
                   </span>
                   <span className="font-bold text-slate-900">{formatMXN(m.total)}</span>
                 </li>

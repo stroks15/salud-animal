@@ -6,6 +6,14 @@ import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { formatPriceInputDisplay, parsePriceInput } from '../../domain/services/billingService';
 import { formatDate } from '../../utils/dateUtils';
 
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  efectivo: 'Efectivo',
+  tarjeta: 'Tarjeta',
+  transferencia: 'Transferencia',
+  'cuenta-corriente': 'Cuenta corriente',
+  'terminal-mercado-pago': 'Terminal Mercado Pago'
+};
+
 interface CobrosViewProps {
   patients: Patient[];
   selectedPatient: Patient;
@@ -17,6 +25,7 @@ interface CobrosViewProps {
   onCheckout: (data: {
     documentType: DocumentType;
     paymentMethod: PaymentMethod;
+    terminalFolio?: string;
     emitFactura: boolean;
     applyTax?: boolean;
     taxRate?: number;
@@ -63,6 +72,7 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
   const [posNumber, setPosNumber] = useState<string>('0001');
   const [customInvoiceNumber, setCustomInvoiceNumber] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('efectivo');
+  const [terminalFolio, setTerminalFolio] = useState<string>('');
   const [emitFactura, setEmitFactura] = useState(false);
   const [applyTax, setApplyTax] = useState(false);
   const [taxPercent, setTaxPercent] = useState(16);
@@ -184,6 +194,7 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
     onCheckout({
       documentType,
       paymentMethod,
+      terminalFolio: paymentMethod === 'terminal-mercado-pago' && terminalFolio.trim() ? terminalFolio.trim() : undefined,
       emitFactura,
       applyTax,
       taxRate: taxPercent,
@@ -196,6 +207,7 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
     });
 
     setItems([]);
+    setTerminalFolio('');
     setVoucherName('');
     setVoucherUrl('');
     setPosNumber('0001');
@@ -261,7 +273,7 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                         </div>
                       </td>
                       <td className="p-sm px-md font-semibold text-[#1E40AF]">{rec.documentType}</td>
-                      <td className="p-sm px-md capitalize text-slate-800">{rec.paymentMethod}</td>
+                      <td className="p-sm px-md text-slate-800">{PAYMENT_METHOD_LABELS[rec.paymentMethod] || rec.paymentMethod}</td>
                       <td className="p-sm px-md text-right font-semibold text-slate-900">$ {rec.totalAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
                       <td className="p-sm px-md text-center">
                         {rec.voucherUrl ? (
@@ -620,7 +632,37 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                       <span className="font-label-md text-[10px] font-medium text-center leading-tight">Cuenta Corriente</span>
                     </div>
                   </label>
+
+                  <label className="cursor-pointer">
+                    <input
+                      type="radio"
+                      name="payment_method"
+                      value="terminal-mercado-pago"
+                      checked={paymentMethod === 'terminal-mercado-pago'}
+                      onChange={() => setPaymentMethod('terminal-mercado-pago')}
+                      className="peer sr-only"
+                    />
+                    <div className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-50 border-2 border-slate-200 peer-checked:border-[#2563EB] peer-checked:bg-purple-50 peer-checked:text-[#1E40AF] transition-all">
+                      <span className="material-symbols-outlined text-[20px] mb-0.5">point_of_sale</span>
+                      <span className="font-label-md text-[10px] font-medium text-center leading-tight">Terminal Mercado Pago</span>
+                    </div>
+                  </label>
                 </div>
+
+                {paymentMethod === 'terminal-mercado-pago' && (
+                  <div className="flex flex-col gap-xs">
+                    <label className="font-label-md text-slate-700 text-[11px] font-medium">
+                      Folio / autorización de la terminal <span className="text-slate-400 font-normal">(opcional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={terminalFolio}
+                      onChange={(e) => setTerminalFolio(e.target.value)}
+                      placeholder="Ej. 123456"
+                      className="w-full bg-white border border-slate-300 rounded-xl py-2 px-md text-slate-900 font-semibold text-base sm:text-xs outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Insertar Comprobante (La Factura) */}

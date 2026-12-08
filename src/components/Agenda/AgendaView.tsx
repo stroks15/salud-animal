@@ -23,6 +23,7 @@ import {
   getEffectiveAppointmentStatus
 } from '../../domain/services/agendaService';
 import { formatDate } from '../../utils/dateUtils';
+import { exportToCsv, type CsvColumn } from '../../utils/csvExport';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
 
@@ -301,6 +302,45 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     setDetailModal(null);
   };
 
+  // Exportación a Excel (CSV) de las citas del modo activo (médica o
+  // peluquería), respetando los filtros de paciente y tutor ya aplicados.
+  const handleExportAgendaCsv = () => {
+    const estado = (app: MedicalAppointment | GroomingAppointment) =>
+      getEffectiveAppointmentStatus(app.date, app.time, app.status).label;
+    if (activeMode === 'medica') {
+      const columnas: CsvColumn<MedicalAppointment>[] = [
+        { header: 'Fecha', value: (a) => formatDate(a.date) },
+        { header: 'Hora', value: (a) => a.time },
+        { header: 'Hora fin', value: (a) => a.endTime || '' },
+        { header: 'Paciente', value: (a) => a.patientName },
+        { header: 'Especie', value: (a) => a.species },
+        { header: 'Raza', value: (a) => a.breed },
+        { header: 'Tutor', value: (a) => a.ownerName },
+        { header: 'Veterinaria/o', value: (a) => a.vetName },
+        { header: 'Motivo', value: (a) => a.reason },
+        { header: 'Estado', value: (a) => estado(a) },
+        { header: 'Notas', value: (a) => a.notes || '' },
+      ];
+      exportToCsv('agenda-medica', columnas, filteredMedicalAppointments);
+    } else {
+      const columnas: CsvColumn<GroomingAppointment>[] = [
+        { header: 'Fecha', value: (a) => formatDate(a.date) },
+        { header: 'Hora', value: (a) => a.time },
+        { header: 'Hora fin', value: (a) => a.endTime || '' },
+        { header: 'Paciente', value: (a) => a.patientName },
+        { header: 'Especie', value: (a) => a.species },
+        { header: 'Raza', value: (a) => a.breed },
+        { header: 'Tutor', value: (a) => a.ownerName },
+        { header: 'Servicio', value: (a) => a.serviceName },
+        { header: 'Duración (min)', value: (a) => a.durationMinutes },
+        { header: 'Precio (MXN)', value: (a) => a.price },
+        { header: 'Estado', value: (a) => estado(a) },
+        { header: 'Notas', value: (a) => a.notes || '' },
+      ];
+      exportToCsv('agenda-peluqueria', columnas, filteredGroomingAppointments);
+    }
+  };
+
   const timeSlots = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'];
 
   return (
@@ -319,15 +359,26 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         </div>
 
         {/* Historial Button at the top header */}
-        <button
-          type="button"
-          onClick={() => setShowHistoryModal(true)}
-          className="flex items-center gap-1.5 bg-purple-100 hover:bg-purple-200 text-[#1E40AF] px-4 py-2 rounded-full font-label-md text-xs transition-all shadow-xs font-semibold cursor-pointer border border-purple-200 shrink-0"
-          title="Ver historial de anotaciones del paciente"
-        >
-          <span className="material-symbols-outlined text-[18px]">history_edu</span>
-          Historial
-        </button>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportAgendaCsv}
+            className="flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 rounded-full font-label-md text-xs transition-all shadow-xs font-semibold cursor-pointer shrink-0"
+            title="Descargar las citas visibles en CSV para abrir en Excel"
+          >
+            <span className="material-symbols-outlined text-[18px]">download</span>
+            Exportar a Excel (CSV)
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowHistoryModal(true)}
+            className="flex items-center gap-1.5 bg-purple-100 hover:bg-purple-200 text-[#1E40AF] px-4 py-2 rounded-full font-label-md text-xs transition-all shadow-xs font-semibold cursor-pointer border border-purple-200 shrink-0"
+            title="Ver historial de anotaciones del paciente"
+          >
+            <span className="material-symbols-outlined text-[18px]">history_edu</span>
+            Historial
+          </button>
+        </div>
       </div>
 
       {/* Top Controls Bar */}

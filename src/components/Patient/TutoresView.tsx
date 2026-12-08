@@ -12,9 +12,12 @@ import {
   TutorPaymentRecord 
 } from '../../domain/services/tutorService';
 import { updateTutorInSupabase, insertPatientToSupabase, updatePatientInSupabase } from '../../domain/services/supabaseService';
+import { MessageCircle } from 'lucide-react';
 import { AppNotificationModal } from '../Common/AppNotificationModal';
 import { ComprobanteDetailModal } from '../Billing/ComprobanteDetailModal';
 import { formatDate } from '../../utils/dateUtils';
+import { exportToCsv, type CsvColumn } from '../../utils/csvExport';
+import { buildWhatsAppUrl } from '../../utils/whatsapp';
 import { getEffectiveAppointmentStatus } from '../../domain/services/agendaService';
 
 interface TutoresViewProps {
@@ -243,10 +246,56 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
     });
   };
 
-  const cleanPhone = (phone?: string) => {
-    if (!phone) return '';
-    return phone.replace(/[^0-9]/g, '');
+  // Exportación a Excel (CSV): una fila por mascota, con los datos del tutor
+  // y el saldo de su cuenta corriente. Usa los tutores ya cargados en la vista.
+  const handleExportTutoresCsv = () => {
+    interface FilaTutorPaciente {
+      tutor: string;
+      telefono: string;
+      direccion: string;
+      mascota: string;
+      especie: string;
+      raza: string;
+      sexo: string;
+      fechaNacimiento: string;
+      pesoKg: number | string;
+      saldo: number;
+    }
+    const columnas: CsvColumn<FilaTutorPaciente>[] = [
+      { header: 'Tutor', value: (r) => r.tutor },
+      { header: 'Teléfono', value: (r) => r.telefono },
+      { header: 'Dirección', value: (r) => r.direccion },
+      { header: 'Mascota', value: (r) => r.mascota },
+      { header: 'Especie', value: (r) => r.especie },
+      { header: 'Raza', value: (r) => r.raza },
+      { header: 'Sexo', value: (r) => r.sexo },
+      { header: 'Fecha de nacimiento', value: (r) => r.fechaNacimiento },
+      { header: 'Peso (kg)', value: (r) => r.pesoKg },
+      { header: 'Saldo cuenta corriente (MXN)', value: (r) => r.saldo },
+    ];
+    const filas = tutores.flatMap((tutor) => {
+      const petIds = tutor.pets.map((p) => p.id);
+      const movimientos = calculateTutorAccountMovements(tutor.ownerName, receipts, tutorPayments, petIds);
+      const saldo = calculateTutorDebtAging(movimientos).currentSaldo;
+      return tutor.pets.map((pet) => ({
+        tutor: tutor.ownerName,
+        telefono: tutor.ownerPhone,
+        direccion: tutor.address || '',
+        mascota: pet.name,
+        especie: pet.species,
+        raza: pet.breed,
+        sexo: pet.sex || '',
+        fechaNacimiento: formatDate(pet.birthDate),
+        pesoKg: pet.weightKg ?? '',
+        saldo,
+      }));
+    });
+    exportToCsv('tutores-pacientes', columnas, filas);
   };
+
+  const whatsappUrl = activeTutor
+    ? buildWhatsAppUrl(activeTutor.ownerPhone, activeTutor.ownerName, activeTutor.pets[0]?.name)
+    : null;
 
   if (!activeTutor) {
     return <div className="p-md text-on-surface-variant">No se encontraron tutores registrados.</div>;
@@ -457,14 +506,14 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
               <span>Registrar pago</span>
             </button>
 
-            {activeTutor.ownerPhone && (
+            {whatsappUrl && (
               <a
-                href={`https://wa.me/${cleanPhone(activeTutor.ownerPhone)}`}
+                href={whatsappUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="bg-[#25D366] text-white hover:bg-[#1EBE5D] px-4 py-2.5 rounded-xl font-label-md text-xs flex items-center gap-1.5 transition-colors shadow-sm font-semibold"
               >
-                <span className="material-symbols-outlined text-[16px]">chat</span>
+                <MessageCircle size={16} aria-hidden="true" />
                 WhatsApp
               </a>
             )}
@@ -475,6 +524,16 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
             >
               <span className="material-symbols-outlined text-[16px]">edit</span>
               Editar datos
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportTutoresCsv}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl font-label-md text-xs flex items-center gap-1.5 transition-colors shadow-sm font-semibold cursor-pointer"
+              title="Descargar tutores y pacientes en CSV para abrir en Excel"
+            >
+              <span className="material-symbols-outlined text-[16px]">download</span>
+              Exportar a Excel (CSV)
             </button>
           </div>
         </div>

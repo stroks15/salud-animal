@@ -311,7 +311,7 @@ export interface StockMovement {
 }
 
 export type DocumentType = 'factura' | 'recibo' | 'ticket';
-export type PaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia' | 'cuenta-corriente';
+export type PaymentMethod = 'efectivo' | 'tarjeta' | 'transferencia' | 'cuenta-corriente' | 'terminal-mercado-pago';
 
 export interface BillItem {
   id: string;
@@ -356,6 +356,7 @@ export interface BillReceipt {
   ownerName?: string;
   clientName?: string;
   paymentMethod: PaymentMethod;
+  terminalFolio?: string; // Folio / autorización de la terminal de Mercado Pago
   items: BillItem[];
   subtotal: number;
   discountTotal: number;

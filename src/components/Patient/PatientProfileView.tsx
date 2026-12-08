@@ -9,7 +9,9 @@ import { PrescriptionModal } from './PrescriptionModal';
 import { AppNotificationModal } from '../Common/AppNotificationModal';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
+import { MessageCircle } from 'lucide-react';
 import { formatDate } from '../../utils/dateUtils';
+import { buildWhatsAppUrl } from '../../utils/whatsapp';
 
 const PREDEFINED_ALERTS = [
   'Alérgico a Penicilina',
@@ -391,10 +393,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
     }
   };
 
-  const cleanPhone = (phone?: string) => {
-    if (!phone) return '';
-    return phone.replace(/[^0-9]/g, '');
-  };
+  const whatsappUrl = buildWhatsAppUrl(selectedPatient.ownerPhone, selectedPatient.ownerName, selectedPatient.name);
 
   return (
     <div className="flex flex-col gap-md w-full flex-1 font-body-md text-slate-800 h-full overflow-y-auto p-md lg:p-0 lg:pr-1">
@@ -500,15 +499,15 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              {selectedPatient.ownerPhone && (
+              {whatsappUrl && (
                 <a
-                  href={`https://wa.me/${cleanPhone(selectedPatient.ownerPhone)}`}
+                  href={whatsappUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="bg-[#25D366] text-white hover:brightness-105 px-3.5 py-2 min-h-[40px] rounded-xl font-label-sm text-xs flex items-center gap-1.5 shadow-sm font-semibold transition-all"
                   title="Enviar WhatsApp al dueño"
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">chat</span>
+                  <MessageCircle size={16} aria-hidden="true" />
                   <span>WhatsApp</span>
                 </a>
               )}
