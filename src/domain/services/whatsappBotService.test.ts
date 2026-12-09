@@ -518,4 +518,199 @@ describe('whatsappBotService', () => {
       expect(res.session.step).toBe('idle');
     });
   });
+
+  describe('processBotMessage: saludo y formas de pago', () => {
+    it('"Hola" responde el saludo sin entrar al flujo', () => {
+      const context = makeContext();
+      const res = processBotMessage('Hola', createBotSession(), context);
+      expect(res.session.step).toBe('idle');
+      expect(res.reply).toBe(context.config.messages.greeting);
+    });
+
+    it('"¿Aceptan tarjeta?" responde las formas de pago', () => {
+      const context = makeContext();
+      const res = processBotMessage('¿Aceptan tarjeta?', createBotSession(), context);
+      expect(res.session.step).toBe('idle');
+      expect(res.reply).toContain('Mercado Pago');
+      expect(res.reply).toContain('efectivo');
+    });
+  });
+
+  describe('processBotMessage: disponibilidad', () => {
+    it('"¿Tienen lugar mañana?" lista los huecos libres de mañana', () => {
+      const context = makeContext();
+      const res = processBotMessage('¿Tienen lugar mañana?', createBotSession(), context);
+      expect(res.session.step).toBe('idle');
+      expect(res.reply).toContain('08/12/2026');
+      expect(res.reply).toContain('08:00');
+      expect(res.reply).toContain('11:30');
+    });
+
+    it('sin fecha, pregunta para qué día y luego responde la disponibilidad', () => {
+      const context = makeContext({
+        appointments: [makeAppointment({ date: '2026-12-08', time: '10:00', endTime: '11:00' })],
+      });
+      let session = createBotSession();
+      let res = processBotMessage('¿Qué horarios libres tienen?', session, context);
+      expect(res.session.step).toBe('askAvailabilityDate');
+      res = processBotMessage('mañana', res.session, context);
+      expect(res.session.step).toBe('idle');
+      expect(res.reply).toContain('08/12/2026');
+      expect(res.reply).toContain('11:00');
+    });
+
+    it('el domingo responde que no hay consultas', () => {
+      const context = makeContext();
+      const res = processBotMessage('¿Tienen lugar el domingo?', createBotSession(), context);
+      // "el domingo" no trae fecha interpretable: pregunta el día.
+      expect(res.session.step).toBe('askAvailabilityDate');
+      const res2 = processBotMessage('13/12', res.session, context);
+      expect(res2.reply).toContain('domingo');
+    });
+  });
+
+  describe('processBotMessage: cancelar y reprogramar cita', () => {
+    function contextWithAppointment(): BotContext {
+      return makeContext({
+        senderPhone: '525500000001',
+        appointments: [
+          makeAppointment({
+            id: 'a-1',
+            date: '2026-12-08',
+            time: '10:00',
+            endTime: '11:00',
+            whatsappPhone: '525500000001',
+          }),
+        ],
+      });
+    }
+
+    it('cancelar una cita la cancela tras confirmar', () => {
+      const context = contextWithAppointment();
+      let session = createBotSession();
+      let res = processBotMessage('Quiero cancelar mi cita', session, context);
+      expect(res.session.step).toBe('cancelConfirm');
+      expect(res.reply).toContain('¿Cancelo esta cita?');
+      expect(res.reply).toContain('Firulais');
+      res = processBotMessage('sí', res.session, context);
+      expect(res.cancelledAppointmentId).toBe('a-1');
+      expect(res.reply).toContain('quedó cancelada');
+      expect(res.session.step).toBe('idle');
+    });
+
+    it('si no tiene citas próximas, lo dice sin entrar al flujo', () => {
+      const context = makeContext({ senderPhone: '525599999999', appointments: [] });
+      const res = processBotMessage('Quiero cancelar mi cita', createBotSession(), context);
+      expect(res.session.step).toBe('idle');
+      expect(res.reply).toContain('No encontré citas próximas');
+    });
+
+    it('reprogramar mueve la cita a otro día y hora libres', () => {
+      const context = contextWithAppointment();
+      let session = createBotSession();
+      let res = processBotMessage('Quiero reprogramar mi cita', session, context);
+      expect(res.session.step).toBe('rescheduleDate');
+      res = processBotMessage('09/12', res.session, context);
+      expect(res.session.step).toBe('rescheduleTime');
+      res = processBotMessage('11:00', res.session, context);
+      expect(res.session.step).toBe('rescheduleConfirm');
+      expect(res.reply).toContain('09/12/2026');
+      res = processBotMessage('sí', res.session, context);
+      expect(res.rescheduledAppointment).toEqual({ id: 'a-1', date: '2026-12-09', time: '11:00' });
+      expect(res.reply).toContain('reprogramada');
+    });
+
+    it('reprogramar a un horario ocupado ofrece alternativas', () => {
+      const context = makeContext({
+        senderPhone: '525500000001',
+        appointments: [
+          makeAppointment({ id: 'a-1', date: '2026-12-08', time: '10:00', endTime: '11:00', whatsappPhone: '525500000001' }),
+          makeAppointment({ id: 'a-2', date: '2026-12-09', time: '11:00', endTime: '12:00', patientName: 'Luna' }),
+        ],
+      });
+      let session = createBotSession();
+      let res = processBotMessage('Quiero reprogramar mi cita', session, context);
+      res = processBotMessage('09/12', res.session, context);
+      res = processBotMessage('11:00', res.session, context);
+      expect(res.session.step).toBe('rescheduleTime');
+      expect(res.reply).toContain('ocupado');
+      expect(res.reply).toContain('12:00');
+    });
+  });
+
+  describe('processBotMessage: estado de cirugía y vacunas', () => {
+    it('pregunta por la mascota y responde su estado de cirugía', () => {
+      const context = makeContext({
+        patients: [makePatient({ surgeryStatus: 'en_recuperacion' })],
+      });
+      let session = createBotSession();
+      let res = processBotMessage('¿Cómo está Firulais? Lo operaron hoy', session, context);
+      expect(res.session.step).toBe('askSurgeryPet');
+      res = processBotMessage('Firulais', res.session, context);
+      expect(res.session.step).toBe('idle');
+      expect(res.reply).toContain('Firulais');
+      expect(res.reply).toContain('En recuperación');
+    });
+
+    it('si no hay cirugía en curso, lo dice', () => {
+      const context = makeContext();
+      let session = createBotSession();
+      let res = processBotMessage('¿Cómo está Firulais?', session, context);
+      res = processBotMessage('Firulais', res.session, context);
+      expect(res.reply).toContain('No tenemos registrada ninguna cirugía');
+    });
+
+    it('responde el semáforo de vacunas de la mascota', () => {
+      const context = makeContext({ vaccineDoses: [] });
+      let session = createBotSession();
+      let res = processBotMessage('¿Qué vacunas le faltan a Firulais?', session, context);
+      expect(res.session.step).toBe('askVaccinePet');
+      res = processBotMessage('Firulais', res.session, context);
+      expect(res.session.step).toBe('idle');
+      expect(res.reply).toContain('Firulais');
+      expect(res.reply).toContain('Rabia');
+      expect(res.reply).toContain('Vencido');
+    });
+  });
+
+  describe('processBotMessage: respuestas a recordatorios', () => {
+    function reminderContext(): BotContext {
+      const appt = makeAppointment({ id: 'a-1', date: '2026-12-08', time: '10:00' });
+      return makeContext({
+        senderPhone: '525500000001',
+        appointments: [appt],
+        pendingReminderAppointment: appt,
+      });
+    }
+
+    it('CONFIRMAR confirma la cita recordada', () => {
+      const context = reminderContext();
+      const res = processBotMessage('CONFIRMAR', createBotSession(), context);
+      expect(res.confirmedAppointmentId).toBe('a-1');
+      expect(res.reminderAction).toBe('confirmar');
+      expect(res.reply).toContain('confirmada');
+    });
+
+    it('CANCELAR cancela la cita recordada', () => {
+      const context = reminderContext();
+      const res = processBotMessage('CANCELAR', createBotSession(), context);
+      expect(res.cancelledAppointmentId).toBe('a-1');
+      expect(res.reminderAction).toBe('cancelar');
+      expect(res.reply).toContain('cancelada');
+    });
+
+    it('REAGENDAR inicia el flujo de reprogramación de la cita recordada', () => {
+      const context = reminderContext();
+      let session = createBotSession();
+      let res = processBotMessage('REAGENDAR', session, context);
+      expect(res.session.step).toBe('reminderRescheduleDate');
+      res = processBotMessage('09/12', res.session, context);
+      expect(res.session.step).toBe('reminderRescheduleTime');
+      res = processBotMessage('11:00', res.session, context);
+      expect(res.session.step).toBe('reminderRescheduleConfirm');
+      res = processBotMessage('sí', res.session, context);
+      expect(res.rescheduledAppointment).toEqual({ id: 'a-1', date: '2026-12-09', time: '11:00' });
+      expect(res.reminderAction).toBe('reagendar');
+    });
+  });
 });

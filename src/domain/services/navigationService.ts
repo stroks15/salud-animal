@@ -7,7 +7,7 @@ export const MODULE_SUBMODULE_MAP: Record<ActiveModule, string[]> = {
   pacientes: ['ficha-pacientes', 'tutores', 'control-vacunas'],
   inventario: ['productos-fisicos', 'servicios-catalogo'],
   cobros: ['nueva-facturacion', 'historial-cobros'],
-  whatsapp: ['mensajeria'],
+  whatsapp: ['bandeja', 'simulador', 'recordatorios'],
   usuarios: ['usuarios'],
   finanzas: ['resumen']
 };

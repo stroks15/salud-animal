@@ -1,9 +1,10 @@
 import React, { useState, useMemo } from 'react';
 import html2pdf from 'html2pdf.js';
-import { Patient, ClinicalNote, VaccineDosis, Species, Sex, PatientRequiredVaccine, VaccineCatalogItem, MedicalAppointment, GroomingAppointment } from '../../domain/types';
+import { Patient, ClinicalNote, VaccineDosis, Species, Sex, PatientRequiredVaccine, VaccineCatalogItem, MedicalAppointment, GroomingAppointment, SurgeryStatus } from '../../domain/types';
 import { filterPatients, calculateWeightTrend, updatePatientRecord, toggleAlertItem } from '../../domain/services/patientService';
 import { getEffectiveVaccineNextDueDate } from '../../domain/services/vaccineService';
 import { getEffectiveAppointmentStatus } from '../../domain/services/agendaService';
+import { SURGERY_STATUS_LABELS, SURGERY_STATUS_ORDER, formatSurgeryStatusUpdatedAt } from '../../domain/services/surgeryStatusService';
 import { NewPatientModal } from './NewPatientModal';
 import { PrescriptionModal } from './PrescriptionModal';
 import { AppNotificationModal } from '../Common/AppNotificationModal';
@@ -44,6 +45,8 @@ interface PatientProfileViewProps {
   medicalAppointments?: MedicalAppointment[];
   groomingAppointments?: GroomingAppointment[];
   onScheduleAppointment?: (patientId: string, vaccineName?: string) => void;
+  /** Solo Veterinario y Administrador pueden cambiar el estado de cirugía. */
+  canEditSurgeryStatus?: boolean;
 }
 
 export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
@@ -65,7 +68,8 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
   onAddVaccineToCatalog,
   medicalAppointments = [],
   groomingAppointments = [],
-  onScheduleAppointment
+  onScheduleAppointment,
+  canEditSurgeryStatus = false
 }) => {
   const [newNoteText, setNewNoteText] = useState('');
   const [quickNoteError, setQuickNoteError] = useState(false);
@@ -395,6 +399,33 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
 
   const whatsappUrl = buildWhatsAppUrl(selectedPatient.ownerPhone, selectedPatient.ownerName, selectedPatient.name);
 
+  const surgeryStatusBadgeClass = (status?: SurgeryStatus | null): string => {
+    switch (status) {
+      case 'en_espera':
+        return 'bg-amber-100 text-amber-900 border-amber-300';
+      case 'en_cirugia':
+        return 'bg-rose-100 text-rose-800 border-rose-300';
+      case 'en_recuperacion':
+        return 'bg-sky-100 text-sky-900 border-sky-300';
+      case 'alta':
+        return 'bg-emerald-100 text-emerald-900 border-emerald-300';
+      default:
+        return 'bg-slate-100 text-slate-600 border-slate-300';
+    }
+  };
+
+  /** Cambia el estado de cirugía; App.tsx avisa al tutor por WhatsApp. */
+  const handleSurgeryStatusChange = (status: SurgeryStatus | undefined) => {
+    if (!onUpdatePatients || !canEditSurgeryStatus) return;
+    if (selectedPatient.surgeryStatus === status) return;
+    const updated: Patient = {
+      ...selectedPatient,
+      surgeryStatus: status,
+      surgeryStatusUpdatedAt: status ? new Date().toISOString() : undefined,
+    };
+    onUpdatePatients(patients.map((p) => (p.id === selectedPatient.id ? updated : p)));
+  };
+
   return (
     <div className="flex flex-col gap-md w-full flex-1 font-body-md text-slate-800 h-full overflow-y-auto p-md lg:p-0 lg:pr-1">
       {/* Top Header Bar con Selector de Pacientes a Ancho Completo */}
@@ -540,6 +571,61 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
               </div>
             </div>
           )}
+
+          {/* Estado de cirugía / operación */}
+          <div className="bg-white border border-slate-200 p-2.5 px-3 rounded-xl flex flex-col gap-2 text-xs shadow-2xs">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <span className="font-semibold text-slate-900 flex items-center gap-1.5 text-[11px]">
+                <span className="material-symbols-outlined text-[16px] text-[#1E40AF]">medical_services</span>
+                Estado de cirugía / operación
+              </span>
+              <span className={`px-2 py-0.5 rounded-md font-semibold text-[11px] border ${surgeryStatusBadgeClass(selectedPatient.surgeryStatus)}`}>
+                {selectedPatient.surgeryStatus
+                  ? SURGERY_STATUS_LABELS[selectedPatient.surgeryStatus]
+                  : 'Sin cirugía en curso'}
+              </span>
+            </div>
+            {selectedPatient.surgeryStatusUpdatedAt && selectedPatient.surgeryStatus && (
+              <p className="text-[11px] text-slate-500">
+                Último cambio: {formatSurgeryStatusUpdatedAt(selectedPatient.surgeryStatusUpdatedAt)}
+              </p>
+            )}
+            {canEditSurgeryStatus ? (
+              <div className="flex flex-wrap gap-1.5">
+                {SURGERY_STATUS_ORDER.map((status) => (
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() => handleSurgeryStatusChange(status)}
+                    className={`px-2.5 py-1.5 min-h-[36px] rounded-lg border text-[11px] font-semibold cursor-pointer transition-all ${
+                      selectedPatient.surgeryStatus === status
+                        ? 'bg-[#1E40AF] text-white border-[#1E40AF]'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {SURGERY_STATUS_LABELS[status]}
+                  </button>
+                ))}
+                {selectedPatient.surgeryStatus && (
+                  <button
+                    type="button"
+                    onClick={() => handleSurgeryStatusChange(undefined)}
+                    className="px-2.5 py-1.5 min-h-[36px] rounded-lg border text-[11px] font-semibold cursor-pointer bg-white text-slate-500 border-slate-300 hover:bg-slate-50"
+                    title="Quitar el estado de cirugía"
+                  >
+                    Quitar estado
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Solo el veterinario o el administrador pueden cambiar este estado.
+              </p>
+            )}
+            <p className="text-[11px] text-slate-500">
+              Al cambiar el estado, el sistema avisa al tutor por WhatsApp automáticamente.
+            </p>
+          </div>
 
           {/* Turnos Pendientes / Programados de este paciente */}
           {patientAppointments.length > 0 && (

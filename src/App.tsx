@@ -12,6 +12,8 @@ import { SuppliersView } from './components/Suppliers/SuppliersView';
 import { TutoresView } from './components/Patient/TutoresView';
 import { CobrosView } from './components/Billing/CobrosView';
 import { ChatPage } from './pages/ChatPage';
+import { BotSimulatorView } from './components/WhatsApp/BotSimulatorView';
+import { RemindersView } from './components/WhatsApp/RemindersView';
 import { FinanceView } from './components/Finance/FinanceView';
 import { UsersView } from './components/Users/UsersView';
 import { LoginPage } from './components/Auth/LoginPage';
@@ -116,8 +118,22 @@ import {
   deleteMedicalAppointmentFromSupabase,
   deleteGroomingAppointmentFromSupabase
 } from './domain/services/supabaseService';
-import { deleteAppointmentFromList, calculateEndTime, formatDateToISO } from './domain/services/agendaService';
+import { deleteAppointmentFromList, calculateDurationMinutes, calculateEndTime, formatDateToISO } from './domain/services/agendaService';
+import { isSlotFree } from './domain/services/availabilityService';
 import { findNextFreeSlot, notifyAppointmentChange, normalizeMxPhone } from './domain/services/whatsappSyncService';
+import {
+  deleteOutboxMessage,
+  listOutboxMessages,
+  processOutbox,
+  queueDueReminders,
+  queueOutboxMessage,
+  type OutboxMessage,
+} from './domain/services/reminderService';
+import { buildSurgeryStatusMessage } from './domain/services/surgeryStatusService';
+import {
+  buildVaccineReminderMessage,
+  evaluatePatientVaccineSchedule,
+} from './domain/services/vaccineScheduleService';
 import { evolutionService } from './services/evolutionService';
 import { extractPhoneFromChat } from './utils/chatFormat';
 import { findClientForPhone } from './utils/phoneMatcher';
@@ -280,6 +296,13 @@ export const App: React.FC = () => {
     message: '',
     type: 'success'
   });
+
+  // Bandeja de salida de WhatsApp (recordatorios, avisos de cirugía y de
+  // vacunas). Vive en localStorage (reminderService) y se refleja aquí.
+  const [outbox, setOutbox] = useState<OutboxMessage[]>(() => listOutboxMessages());
+  const refreshOutbox = useCallback(() => {
+    setOutbox(listOutboxMessages());
+  }, []);
 
   const handleSetActiveModule = useCallback((mod: ActiveModule) => {
     if (userSession && !canAccessModule(userSession.role, mod)) {
@@ -577,6 +600,17 @@ export const App: React.FC = () => {
   };
 
   const handleUpdatePatients = (updatedPatients: Patient[]) => {
+    // Detecta cambios de estado de cirugía para avisar al tutor por WhatsApp.
+    for (const updated of updatedPatients) {
+      const previous = patients.find((p) => p.id === updated.id);
+      if (
+        previous &&
+        updated.surgeryStatus &&
+        updated.surgeryStatus !== previous.surgeryStatus
+      ) {
+        notifyTutorOfSurgeryStatus(updated, updated.surgeryStatus);
+      }
+    }
     setPatients(updatedPatients);
     setSelectedPatient(prev => {
       if (!prev) return updatedPatients[0];
@@ -586,6 +620,30 @@ export const App: React.FC = () => {
     updatedPatients.forEach(p => {
       updatePatientInSupabase(p);
     });
+  };
+
+  /** Aviso al tutor cuando cambia el estado de cirugía de su mascota. */
+  const notifyTutorOfSurgeryStatus = (
+    patient: Patient,
+    status: NonNullable<Patient['surgeryStatus']>
+  ) => {
+    const phone = normalizeMxPhone(patient.ownerPhone);
+    if (!phone) return;
+    const message = buildSurgeryStatusMessage(patient, status);
+    queueOutboxMessage({
+      kind: 'cirugia',
+      phone,
+      message,
+      patientId: patient.id,
+      patientName: patient.name,
+    });
+    refreshOutbox();
+    if (isEvolutionConfigured()) {
+      void processOutbox(
+        (p, text) => evolutionService.sendTextMessage(p, text),
+        true
+      ).then(() => refreshOutbox()).catch(() => {});
+    }
   };
 
   // --- Notificación al tutor por WhatsApp cuando cambia una cita ---
@@ -614,7 +672,19 @@ export const App: React.FC = () => {
     }).catch(() => {});
   };
 
-  const handleAddMedicalAppointment = (app: Omit<MedicalAppointment, 'id'>, source: 'whatsapp' | 'pagina' = 'pagina') => {
+  const handleAddMedicalAppointment = (app: Omit<MedicalAppointment, 'id'>, source: 'whatsapp' | 'pagina' = 'pagina'): boolean => {
+    // Anti-doble-reserva: no se agenda si el horario choca con otra cita
+    // vigente ese día (ni desde la página ni desde WhatsApp).
+    const duration = app.endTime ? calculateDurationMinutes(app.time, app.endTime) || 60 : 60;
+    if (!isSlotFree(app.date, app.time, medicalAppointments, duration)) {
+      setNotifModal({
+        isOpen: true,
+        title: 'Horario ocupado',
+        type: 'warning',
+        message: `El ${app.date.split('-').reverse().join('/')} a las ${app.time} ya está ocupado. Elige otro horario.`
+      });
+      return false;
+    }
     const whatsappPhone = source === 'whatsapp'
       ? normalizeMxPhone(app.whatsappPhone || patients.find(p => p.id === app.patientId)?.ownerPhone)
       : undefined;
@@ -626,6 +696,7 @@ export const App: React.FC = () => {
     };
     setMedicalAppointments([...medicalAppointments, newApp]);
     insertMedicalAppointmentToSupabase(newApp);
+    return true;
   };
 
   const handleUpdateMedicalAppointment = (id: string, updates: Partial<MedicalAppointment>) => {
@@ -656,18 +727,111 @@ export const App: React.FC = () => {
     deleteMedicalAppointmentFromSupabase(id);
   };
 
-  // --- Bot de WhatsApp: citas creadas desde el chat ---
-  const handleBotBookingComplete = (booking: any, chat: any) => {
-    const phone = normalizeMxPhone(extractPhoneFromChat(chat)) || '';
+  // --- Recordatorios automáticos de citas (2 horas antes) ---
+  // El motor corre en la app: revisa al abrir y cada 5 minutos. Genera el
+  // recordatorio con CONFIRMAR / CANCELAR / REAGENDAR y lo deja en la
+  // bandeja de salida; si Evolution está configurado lo envía, si no queda
+  // listo para enviar desde la vista Recordatorios. El envío 24/7 sin
+  // abrir la app requiere el servidor Evolution + QR (pendiente).
+  const handleScanReminders = useCallback(() => {
+    const created = queueDueReminders(medicalAppointments, patients, new Date());
+    if (created.length > 0) {
+      refreshOutbox();
+      if (isEvolutionConfigured()) {
+        void processOutbox(
+          (phone, text) => evolutionService.sendTextMessage(phone, text),
+          true
+        ).then(() => refreshOutbox()).catch(() => {});
+      }
+      setNotifModal({
+        isOpen: true,
+        title: 'Recordatorios de citas',
+        type: 'info',
+        message: `Se ${created.length === 1 ? 'generó 1 recordatorio' : `generaron ${created.length} recordatorios`} de citas próximas (2 horas antes). ${isEvolutionConfigured() ? 'Se están enviando por WhatsApp.' : 'Quedaron en la bandeja de salida, listos para enviar.'}`
+      });
+    }
+  }, [medicalAppointments, patients, refreshOutbox]);
+
+  useEffect(() => {
+    handleScanReminders();
+    const timer = setInterval(handleScanReminders, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [handleScanReminders]);
+
+  const handleProcessOutbox = useCallback(() => {
+    void processOutbox(
+      (phone, text) => evolutionService.sendTextMessage(phone, text),
+      isEvolutionConfigured()
+    ).then((result) => {
+      refreshOutbox();
+      setNotifModal({
+        isOpen: true,
+        title: 'Bandeja de salida de WhatsApp',
+        type: result.failed > 0 ? 'warning' : 'success',
+        message: result.sent > 0
+          ? `Se enviaron ${result.sent} mensaje(s) por WhatsApp.${result.failed > 0 ? ` ${result.failed} fallaron.` : ''}`
+          : 'No se pudo enviar: revisa que Evolution API esté configurado y el número conectado.'
+      });
+    }).catch(() => {});
+  }, [refreshOutbox]);
+
+  const handleDeleteOutboxMessage = useCallback((id: string) => {
+    deleteOutboxMessage(id);
+    refreshOutbox();
+  }, [refreshOutbox]);
+
+  /** Encola un recordatorio de vacunas/desparasitación para el tutor. */
+  const handleQueueVaccineReminder = useCallback((patient: Patient) => {
+    const phone = normalizeMxPhone(patient.ownerPhone);
+    if (!phone) {
+      setNotifModal({
+        isOpen: true,
+        title: 'Sin teléfono del tutor',
+        type: 'warning',
+        message: `No hay teléfono registrado para el tutor de ${patient.name}.`
+      });
+      return;
+    }
+    const evaluation = evaluatePatientVaccineSchedule(
+      patient,
+      vaccineDoses,
+      formatDateToISO(new Date())
+    );
+    const message = buildVaccineReminderMessage(patient, evaluation);
+    queueOutboxMessage({
+      kind: 'vacuna',
+      phone,
+      message,
+      patientId: patient.id,
+      patientName: patient.name,
+    });
+    refreshOutbox();
+    setNotifModal({
+      isOpen: true,
+      title: 'Recordatorio de vacunas',
+      type: 'success',
+      message: `El recordatorio de vacunas de ${patient.name} quedó en la bandeja de salida de WhatsApp.`
+    });
+  }, [vaccineDoses, refreshOutbox]);
+
+  // --- Bot de WhatsApp: citas creadas desde el chat (o desde el simulador) ---
+  const createAppointmentFromBotBooking = (
+    booking: { petName?: string; reason?: string; date?: string; time?: string },
+    phone: string,
+    ownerNameHint?: string
+  ) => {
     const petName = String(booking?.petName || '').trim();
     const matchedPatient = petName
       ? patients.find(p => p.name.trim().toLowerCase() === petName.toLowerCase())
       : undefined;
     const today = formatDateToISO(new Date());
     const date = booking?.date || today;
-    const time = booking?.time || findNextFreeSlot(date, medicalAppointments) || '08:00';
-    const chatName = chat?.pushName || chat?.name || chat?.verifiedName || '';
-    const ownerName = matchedPatient?.ownerName || chatName || phone || 'Tutor WhatsApp';
+    let time = booking?.time || findNextFreeSlot(date, medicalAppointments) || '08:00';
+    // Si el horario pedido ya se ocupó entre tanto, usa el siguiente libre.
+    if (!isSlotFree(date, time, medicalAppointments, 60)) {
+      time = findNextFreeSlot(date, medicalAppointments) || time;
+    }
+    const ownerName = matchedPatient?.ownerName || ownerNameHint || phone || 'Tutor WhatsApp';
 
     handleAddMedicalAppointment({
       patientId: matchedPatient ? matchedPatient.id : `whatsapp-${phone || 'sin-telefono'}`,
@@ -683,6 +847,32 @@ export const App: React.FC = () => {
       status: 'confirmed',
       whatsappPhone: phone || undefined,
     }, 'whatsapp');
+  };
+
+  const handleBotBookingComplete = (booking: any, chat: any) => {
+    const phone = normalizeMxPhone(extractPhoneFromChat(chat)) || '';
+    const chatName = chat?.pushName || chat?.name || chat?.verifiedName || '';
+    createAppointmentFromBotBooking(booking, phone, chatName);
+  };
+
+  /** Acciones del bot sobre citas: cancelar, reprogramar o confirmar. */
+  const handleBotAppointmentUpdate = (action: {
+    type: 'cancel' | 'reschedule' | 'confirm';
+    appointmentId: string;
+    date?: string;
+    time?: string;
+  }) => {
+    if (action.type === 'cancel') {
+      handleUpdateMedicalAppointment(action.appointmentId, { status: 'cancelled' });
+    } else if (action.type === 'confirm') {
+      handleUpdateMedicalAppointment(action.appointmentId, { status: 'confirmed' });
+    } else if (action.type === 'reschedule' && action.date && action.time) {
+      handleUpdateMedicalAppointment(action.appointmentId, {
+        date: action.date,
+        time: action.time,
+        endTime: calculateEndTime(action.time, 60),
+      });
+    }
   };
 
   const handleBotUrgentDetected = (chat: any, matchedKeywords: string[]) => {
@@ -1339,6 +1529,7 @@ export const App: React.FC = () => {
                     currentVetName={userSession?.name}
                     onScheduleAppointment={handleScheduleAppointmentFromVaccines}
                     onUpdatePatients={handleUpdatePatients}
+                    onQueueVaccineReminder={handleQueueVaccineReminder}
                   />
                 )}
 
@@ -1377,6 +1568,9 @@ export const App: React.FC = () => {
                     medicalAppointments={medicalAppointments}
                     groomingAppointments={groomingAppointments}
                     onScheduleAppointment={handleScheduleAppointmentFromVaccines}
+                    canEditSurgeryStatus={
+                      userSession?.role === 'Veterinario' || userSession?.role === 'Administrador'
+                    }
                   />
                 )}
               </>
@@ -1437,22 +1631,66 @@ export const App: React.FC = () => {
 
             {/* Module: WhatsApp */}
             {activeModule === 'whatsapp' && (
-              <ChatPage
-                patientsList={patients}
-                medicalAppointments={medicalAppointments}
-                canConfigureBot={userSession.role === 'Administrador'}
-                readOnly={userSession.role === 'Veterinario'}
-                onBotBookingComplete={handleBotBookingComplete}
-                onBotUrgentDetected={handleBotUrgentDetected}
-                onOpenPatientProfile={(clientData: any) => {
-                  const targetPatient = patients.find(p => p.id === clientData.id || p.ownerPhone === clientData.ownerPhone);
-                  if (targetPatient) {
-                    setSelectedPatient(targetPatient);
-                  }
-                  setActiveModuleState('pacientes');
-                  setActiveSubmodule('ficha-pacientes');
-                }}
-              />
+              <>
+                {activeSubmodule === 'simulador' && (
+                  <BotSimulatorView
+                    patients={patients}
+                    medicalAppointments={medicalAppointments}
+                    vaccineDoses={vaccineDoses}
+                    onBookingCreated={(booking, clientPhone) =>
+                      createAppointmentFromBotBooking(booking, clientPhone)
+                    }
+                    onCancelAppointment={(appointmentId) =>
+                      handleUpdateMedicalAppointment(appointmentId, { status: 'cancelled' })
+                    }
+                    onRescheduleAppointment={(appointmentId, date, time) =>
+                      handleUpdateMedicalAppointment(appointmentId, {
+                        date,
+                        time,
+                        endTime: calculateEndTime(time, 60),
+                      })
+                    }
+                    onConfirmAppointment={(appointmentId) =>
+                      handleUpdateMedicalAppointment(appointmentId, { status: 'confirmed' })
+                    }
+                  />
+                )}
+
+                {activeSubmodule === 'recordatorios' && (
+                  <RemindersView
+                    appointments={medicalAppointments}
+                    patients={patients}
+                    vaccineDoses={vaccineDoses}
+                    outbox={outbox}
+                    isEvolutionConfigured={isEvolutionConfigured()}
+                    onProcessOutbox={handleProcessOutbox}
+                    onQueueVaccineReminder={handleQueueVaccineReminder}
+                    onDeleteOutboxMessage={handleDeleteOutboxMessage}
+                    onScanReminders={handleScanReminders}
+                  />
+                )}
+
+                {activeSubmodule !== 'simulador' && activeSubmodule !== 'recordatorios' && (
+                  <ChatPage
+                    patientsList={patients}
+                    medicalAppointments={medicalAppointments}
+                    vaccineDoses={vaccineDoses}
+                    canConfigureBot={userSession.role === 'Administrador'}
+                    readOnly={userSession.role === 'Veterinario'}
+                    onBotBookingComplete={handleBotBookingComplete}
+                    onBotUrgentDetected={handleBotUrgentDetected}
+                    onBotAppointmentUpdate={handleBotAppointmentUpdate}
+                    onOpenPatientProfile={(clientData: any) => {
+                      const targetPatient = patients.find(p => p.id === clientData.id || p.ownerPhone === clientData.ownerPhone);
+                      if (targetPatient) {
+                        setSelectedPatient(targetPatient);
+                      }
+                      setActiveModuleState('pacientes');
+                      setActiveSubmodule('ficha-pacientes');
+                    }}
+                  />
+                )}
+              </>
             )}
           </div>
         </main>

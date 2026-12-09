@@ -30,7 +30,7 @@ import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
 interface AgendaViewProps {
   patients: Patient[];
   medicalAppointments: MedicalAppointment[];
-  onAddMedicalAppointment: (appointment: Omit<MedicalAppointment, 'id'>) => void;
+  onAddMedicalAppointment: (appointment: Omit<MedicalAppointment, 'id'>) => boolean;
   onUpdateMedicalAppointment?: (id: string, updates: Partial<MedicalAppointment>) => void;
   onDeleteMedicalAppointment?: (id: string) => void;
   groomingAppointments: GroomingAppointment[];
@@ -191,7 +191,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     if (!patient) return;
 
     if (activeMode === 'medica') {
-      onAddMedicalAppointment({
+      const created = onAddMedicalAppointment({
         patientId: patient.id,
         patientName: patient.name,
         species: patient.species,
@@ -204,6 +204,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         reason,
         status: 'confirmed'
       });
+      // Si el horario está ocupado, App muestra el aviso y el modal se
+      // queda abierto para elegir otro horario.
+      if (!created) return;
     } else {
       const srv = groomingServices.find(s => s.id === selectedGroomServiceId);
       if (!srv) return;

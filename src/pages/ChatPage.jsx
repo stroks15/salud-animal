@@ -45,6 +45,11 @@ import {
   createBotSession,
   DEFAULT_BOT_CONFIG,
 } from '../domain/services/whatsappBotService';
+import {
+  findUpcomingAppointmentForPhone,
+  hasReminderForAppointment,
+} from '../domain/services/reminderService';
+import { normalizeMxPhone } from '../domain/services/whatsappSyncService';
 import { formatChatTimestamp, extractMessageContent, resolveChatDisplayName, extractPhoneFromChat, getChatAvatarUrl } from '../utils/chatFormat';
 import { findClientForPhone, normalizePhoneForMatching } from '../utils/phoneMatcher';
 
@@ -212,9 +217,9 @@ function resolveBotKeywordsKey(config) {
 }
 
 /**
- * @param {{ patientsList?: any[], onOpenPatientProfile?: (client: any) => void, medicalAppointments?: import('../domain/types').MedicalAppointment[], onBotBookingComplete?: ((booking: any, chat: any) => void) | null, onBotUrgentDetected?: ((chat: any, matchedKeywords: string[]) => void) | null, canConfigureBot?: boolean, readOnly?: boolean }} props
+ * @param {{ patientsList?: any[], onOpenPatientProfile?: (client: any) => void, medicalAppointments?: import('../domain/types').MedicalAppointment[], vaccineDoses?: import('../domain/types').VaccineDosis[], onBotBookingComplete?: ((booking: any, chat: any) => void) | null, onBotUrgentDetected?: ((chat: any, matchedKeywords: string[]) => void) | null, onBotAppointmentUpdate?: ((action: { type: 'cancel' | 'reschedule' | 'confirm', appointmentId: string, date?: string, time?: string }) => void) | null, canConfigureBot?: boolean, readOnly?: boolean }} props
  */
-export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatientProfile, medicalAppointments = /** @type {import('../domain/types').MedicalAppointment[]} */ ([]), onBotBookingComplete = null, onBotUrgentDetected = null, canConfigureBot = false, readOnly = false }) => {
+export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatientProfile, medicalAppointments = /** @type {import('../domain/types').MedicalAppointment[]} */ ([]), vaccineDoses = /** @type {import('../domain/types').VaccineDosis[]} */ ([]), onBotBookingComplete = null, onBotUrgentDetected = null, onBotAppointmentUpdate = null, canConfigureBot = false, readOnly = false }) => {
   // Estado de configuración y conexión
   const [config, setConfig] = useState(() => evolutionService.getConfig());
   const [connectionState, setConnectionState] = useState(() => {
@@ -544,11 +549,25 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
             try {
               const session = botSessionsRef.current.get(remoteJid) || createBotSession();
+              // Contexto del bot: teléfono del remitente (para cancelar /
+              // reprogramar sus citas), dosis registradas (para el esquema
+              // de vacunas) y la cita recordada que pueda estar respondiendo.
+              const senderPhone = normalizeMxPhone(extractPhoneFromChat(chat)) || undefined;
+              const upcomingForPhone = senderPhone
+                ? findUpcomingAppointmentForPhone(medicalAppointments, patientsList, senderPhone)
+                : null;
+              const pendingReminderAppointment =
+                upcomingForPhone && hasReminderForAppointment(upcomingForPhone.id)
+                  ? upcomingForPhone
+                  : undefined;
               const result = processBotMessage(text, session, {
                 config: botConfig,
                 appointments: medicalAppointments,
                 patients: patientsList,
                 today: getLocalToday(),
+                senderPhone,
+                vaccineDoses,
+                pendingReminderAppointment,
               });
               const nextSession = result?.session || session;
               if (result?.completedBooking) {
@@ -567,6 +586,23 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                     : 'Urgencia detectada por el bot'
                 );
                 if (onBotUrgentDetected) onBotUrgentDetected(chat, keywords);
+              }
+
+              // Acciones del bot sobre citas (cancelar, reprogramar o
+              // confirmar como respuesta a un recordatorio).
+              if (onBotAppointmentUpdate) {
+                if (result?.cancelledAppointmentId) {
+                  onBotAppointmentUpdate({ type: 'cancel', appointmentId: result.cancelledAppointmentId });
+                } else if (result?.rescheduledAppointment) {
+                  onBotAppointmentUpdate({
+                    type: 'reschedule',
+                    appointmentId: result.rescheduledAppointment.id,
+                    date: result.rescheduledAppointment.date,
+                    time: result.rescheduledAppointment.time,
+                  });
+                } else if (result?.confirmedAppointmentId) {
+                  onBotAppointmentUpdate({ type: 'confirm', appointmentId: result.confirmedAppointmentId });
+                }
               }
 
               if (result?.reply) {
@@ -598,7 +634,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     } finally {
       botProcessingRef.current = false;
     }
-  }, [botConfig, chats, config.apiUrl, config.apiKey, connectionState, getJidsForChat, markChatUrgent, medicalAppointments, patientsList, onBotBookingComplete, onBotUrgentDetected]);
+  }, [botConfig, chats, config.apiUrl, config.apiKey, connectionState, getJidsForChat, markChatUrgent, medicalAppointments, patientsList, vaccineDoses, onBotBookingComplete, onBotUrgentDetected, onBotAppointmentUpdate]);
 
   // Ref con la última versión del motor del bot: los intervalos de polling
   // existentes lo invocan sin reiniciarse cuando cambia su identidad.
