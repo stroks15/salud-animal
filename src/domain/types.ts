@@ -2,6 +2,14 @@ export type PatientStatus = 'active' | 'deceased' | 'transferred';
 export type Species = 'Canino' | 'Felino' | 'Ave' | 'Roedor' | 'Reptil' | 'Otro';
 export type Sex = 'Macho' | 'Hembra' | 'Indeterminado';
 
+/**
+ * Estado de cirugía / operación del paciente. Lo actualiza el veterinario
+ * (o el administrador) desde la ficha del paciente; cada cambio genera
+ * una notificación de WhatsApp al tutor (ver surgeryStatusService y
+ * reminderService). Sin valor = sin cirugía en curso.
+ */
+export type SurgeryStatus = 'en_espera' | 'en_cirugia' | 'en_recuperacion' | 'alta';
+
 export interface Owner {
   id: string;
   name: string;
@@ -41,6 +49,9 @@ export interface Patient {
   alerts?: string[];
   weightHistory?: WeightRecord[];
   requiredVaccines?: PatientRequiredVaccine[];
+  /** Estado actual de cirugía/operación (si aplica) y cuándo cambió. */
+  surgeryStatus?: SurgeryStatus;
+  surgeryStatusUpdatedAt?: string; // ISO string
 }
 
 export interface ClinicalNote {

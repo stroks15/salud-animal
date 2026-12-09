@@ -22,7 +22,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       if (session) {
         onLoginSuccess(session);
       } else {
-        setErrorMessage('Credenciales inválidas. Por favor verifique el usuario o email y la contraseña.');
+        setErrorMessage('Usuario o contraseña inválidos. Por favor verifique e intente de nuevo.');
       }
     } catch (err: any) {
       setErrorMessage('Error de autenticación con Supabase: ' + (err?.message || 'Verifique su conexión'));
@@ -65,25 +65,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
           {/* Login Form */}
           <form method="post" onSubmit={handleSubmit} className="space-y-5">
-            {/* Email Field */}
+            {/* Campo de usuario (solo usuario y contraseña, sin correo) */}
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-2" htmlFor="email">
-                Correo Electrónico
+              <label className="block text-xs font-semibold text-gray-700 mb-2" htmlFor="username">
+                Usuario
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"></path>
+                    <path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"></path>
                   </svg>
                 </div>
                 <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
+                  id="username"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder=""
+                  placeholder="carlos"
                   required
                   className="block w-full pl-10 pr-3 py-3 border border-transparent rounded-lg text-gray-900 bg-[#EFF6FF] focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:border-transparent sm:text-sm font-medium"
                 />

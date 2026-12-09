@@ -44,6 +44,12 @@ export const getSubmodulesForModule = (activeModule: ActiveModule): SubmoduleCon
         { id: 'nueva-facturacion', label: 'Nueva facturación', icon: 'point_of_sale' },
         { id: 'historial-cobros', label: 'Historial de cobros', icon: 'receipt_long' },
       ];
+    case 'whatsapp':
+      return [
+        { id: 'bandeja', label: 'Bandeja', icon: 'chat' },
+        { id: 'simulador', label: 'Simulador del bot', icon: 'smart_toy' },
+        { id: 'recordatorios', label: 'Recordatorios', icon: 'notifications' },
+      ];
     default:
       return [];
   }

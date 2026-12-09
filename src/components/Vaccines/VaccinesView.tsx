@@ -1,12 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import { Patient, VaccineCatalogItem, VaccineDosis } from '../../domain/types';
-import { 
-  formatVaccineReminderMessage, 
-  getEffectiveVaccineNextDueDate, 
-  getPendingOrDueVaccine, 
+import {
+  formatVaccineReminderMessage,
+  getEffectiveVaccineNextDueDate,
+  getPendingOrDueVaccine,
   calculatePatientVaccineCoverage,
   getPatientVaccineGlobalStatus
 } from '../../domain/services/vaccineService';
+import {
+  evaluatePatientVaccineSchedule,
+  VACCINE_SCHEDULE_STATUS_LABELS,
+} from '../../domain/services/vaccineScheduleService';
 import { getRecentOrFilteredPatients } from '../../domain/services/patientService';
 import { AppConfirmModal } from '../Common/AppConfirmModal';
 import { formatDate } from '../../utils/dateUtils';
@@ -28,6 +32,8 @@ interface VaccinesViewProps {
   currentVetName?: string;
   isGeneralCatalog?: boolean;
   onUpdatePatients?: (updatedPatients: Patient[]) => void;
+  /** Encola un recordatorio de vacunas por WhatsApp para el paciente (vista Recordatorios). */
+  onQueueVaccineReminder?: (patient: Patient) => void;
 }
 
 export const VaccinesView: React.FC<VaccinesViewProps> = ({
@@ -46,7 +52,8 @@ export const VaccinesView: React.FC<VaccinesViewProps> = ({
   onRemoveDosisByVaccine,
   currentVetName = 'Veterinaria',
   isGeneralCatalog = false,
-  onUpdatePatients
+  onUpdatePatients,
+  onQueueVaccineReminder
 }) => {
   const [showCatalogModal, setShowCatalogModal] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
@@ -770,6 +777,86 @@ export const VaccinesView: React.FC<VaccinesViewProps> = ({
               })()}
             </div>
           </div>
+
+          {/* Esquema de vacunación y desparasitación por especie y raza */}
+          {(() => {
+            const schedule = evaluatePatientVaccineSchedule(activePatient, vaccineDoses, todayStr);
+            const badgeClass = (status: string): string => {
+              switch (status) {
+                case 'al_dia':
+                  return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                case 'proximo':
+                  return 'bg-amber-100 text-amber-900 border-amber-300';
+                case 'vencido':
+                  return 'bg-red-100 text-red-800 border-red-300';
+                default:
+                  return 'bg-slate-100 text-slate-600 border-slate-300';
+              }
+            };
+            const hasPending = schedule.vencidos + schedule.faltantes + schedule.proximos > 0;
+            return (
+              <div className="bg-white rounded-2xl p-md shadow-sm border border-slate-200">
+                <div className="flex items-center justify-between flex-wrap gap-2 mb-sm">
+                  <h2 className="font-headline-sm text-sm font-semibold text-slate-900 flex items-center gap-xs">
+                    <span className="material-symbols-outlined text-[#2563EB] text-[18px]">vaccines</span>
+                    Esquema por especie y raza — {activePatient.species}
+                    {activePatient.breed ? ` · ${activePatient.breed}` : ''}
+                  </h2>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {schedule.alDia} al día · {schedule.proximos} próximos · {schedule.vencidos} vencidos · {schedule.faltantes} faltantes
+                  </span>
+                </div>
+                {schedule.breedNote && (
+                  <p className="text-[11px] bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3 py-2 mb-sm">
+                    {schedule.breedNote}
+                  </p>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  {schedule.rows.map((row) => (
+                    <div key={row.name} className="flex items-center justify-between gap-2 border border-slate-100 rounded-xl px-3 py-2 text-xs">
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-semibold text-slate-900">
+                          {row.name}
+                          {row.isDeworming && <span className="ml-1 text-[10px] font-medium text-slate-500">(desparasitación)</span>}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          {row.lastAppliedDate
+                            ? `Última aplicación: ${formatDate(row.lastAppliedDate)}`
+                            : row.dueDate
+                              ? `Toca el ${formatDate(row.dueDate)}`
+                              : ''}
+                          {row.note ? ` · ${row.note}` : ''}
+                        </span>
+                      </div>
+                      <span className={`shrink-0 px-2 py-0.5 rounded-md font-semibold text-[11px] border ${badgeClass(row.status)}`}>
+                        {VACCINE_SCHEDULE_STATUS_LABELS[row.status]}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {hasPending && (
+                  <div className="flex flex-wrap gap-2 mt-sm">
+                    {onQueueVaccineReminder && (
+                      <button
+                        onClick={() => onQueueVaccineReminder(activePatient)}
+                        className="bg-[#25D366] text-white hover:brightness-105 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">send</span>
+                        Enviar recordatorio por WhatsApp
+                      </button>
+                    )}
+                    <button
+                      onClick={() => onScheduleAppointment(activePatient.id)}
+                      className="bg-white hover:bg-slate-50 text-[#1E40AF] border border-slate-300 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">calendar_month</span>
+                      Agendar cita para ponerlo al día
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Recordatorios Panel */}
           <div className="flex flex-col gap-md">
