@@ -54,6 +54,23 @@ export interface ClinicalNote {
   attachmentUrls?: string[];
   prescription?: string;
   prescriptionUrl?: string;
+  /**
+   * Síntomas observados (migración 0005, columna `sintomas` en
+   * salud_animal_consultas_clinicas). Antes no existía: los síntomas
+   * vivían mezclados dentro de `notes`.
+   */
+  sintomas?: string;
+  /**
+   * Recomendaciones al tutor (migración 0005, columna `recomendaciones`).
+   * Antes se mezclaban dentro de `notes` o del tratamiento.
+   */
+  recomendaciones?: string;
+  /**
+   * Cita REAL de seguimiento creada desde la consulta (migración 0005,
+   * columna `proxima_cita_id` → salud_animal_turnos_clinica). Distinta
+   * de una fecha suelta: esta cita sí existe en la agenda.
+   */
+  proximaCitaId?: string;
 }
 
 export interface TutorAccountMovement {

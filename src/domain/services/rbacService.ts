@@ -32,3 +32,60 @@ export function getDefaultModuleForRole(role: UserRoleType): ActiveModule {
   const allowed = getAccessibleModules(role);
   return allowed[0] || 'pacientes';
 }
+
+// ---------------------------------------------------------------------------
+// P1 del Prompt Maestro: usuario maestro invisible para los demás admins.
+// ---------------------------------------------------------------------------
+
+/** Usuario maestro (P1). Tiene control de todo. Su contraseña la tiene
+ *  Edgar y nunca se escribe en archivos. */
+export const MAESTRO_USERNAME = 'Dexterh4ck';
+
+/**
+ * ¿Es la cuenta del usuario maestro? La comparación no distingue
+ * mayúsculas/minúsculas y acepta el correo interno que forma el login
+ * usuario+contraseña (`usuario@usuarios.saludanimal.app`).
+ */
+export function isMasterUsername(login: string | undefined | null): boolean {
+  if (!login) return false;
+  const limpio = login.trim().toLowerCase();
+  return limpio === MAESTRO_USERNAME.toLowerCase() ||
+    limpio === `${MAESTRO_USERNAME.toLowerCase()}@usuarios.saludanimal.app`;
+}
+
+/**
+ * ¿Puede `visor` ver la cuenta `objetivo` en listas y vistas de usuarios?
+ * La cuenta del maestro NO aparece para nadie que no sea el maestro:
+ * Luis (admin) tiene los mismos permisos que el maestro EXCEPTO que no
+ * ve ni puede hacer cambios a la cuenta de Dexterh4ck.
+ *
+ * CÓMO SE APLICA (seguimiento documentado en docs/POS-ANTIFRAUDE-REACT.md):
+ * filtrar con esta función en `listLocalUsers()` de
+ * userManagementService.ts y en la lista de UsersView, y rechazar en
+ * `updateLocalUser` / `deleteLocalUser` / `changeLocalUserPassword`
+ * cualquier cambio sobre la cuenta maestra hecho por quien no es maestro.
+ * No se aplica aquí mismo para no romper el login de la PR #3, que está
+ * abierta y toca estos mismos archivos.
+ */
+export function puedeVerUsuario(
+  visorLogin: string | undefined | null,
+  visorEsMaster: boolean,
+  objetivoLogin: string | undefined | null
+): boolean {
+  if (isMasterUsername(objetivoLogin)) {
+    return visorEsMaster || isMasterUsername(visorLogin);
+  }
+  return true;
+}
+
+/** Filtra una lista de usuarios (con `username` o `email`) quitando la
+ *  cuenta maestra cuando quien mira no es el maestro. */
+export function filtrarUsuariosVisibles<T extends { username?: string; email?: string }>(
+  usuarios: T[],
+  visorLogin: string | undefined | null,
+  visorEsMaster: boolean
+): T[] {
+  return usuarios.filter((u) =>
+    puedeVerUsuario(visorLogin, visorEsMaster, u.username || u.email)
+  );
+}
