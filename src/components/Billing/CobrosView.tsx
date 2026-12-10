@@ -5,6 +5,8 @@ import { AppNotificationModal } from '../Common/AppNotificationModal';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { formatPriceInputDisplay, parsePriceInput } from '../../domain/services/billingService';
 import { formatDate } from '../../utils/dateUtils';
+import { CajaView } from './CajaView';
+import { ReporteTrabajadoresView } from './ReporteTrabajadoresView';
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
@@ -216,6 +218,22 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
       onNavigateToHistorial();
     }
   };
+
+  // POS y control antifraude (Prompt Maestro, migración 0005): caja y
+  // turnos, y reporte de trabajadores (solo Administrador).
+  if (activeSubmodule === 'caja-pos') {
+    return (
+      <CajaView
+        patients={patients}
+        servicesCatalog={servicesCatalog}
+        products={products}
+      />
+    );
+  }
+
+  if (activeSubmodule === 'reporte-trabajadores') {
+    return <ReporteTrabajadoresView />;
+  }
 
   if (activeSubmodule === 'historial-cobros') {
     return (

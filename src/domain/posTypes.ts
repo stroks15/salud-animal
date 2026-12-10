@@ -1,0 +1,275 @@
+// ============================================================================
+// POS y control antifraude — tipos de dominio (adaptación React del
+// Prompt Maestro). Espejo en TypeScript de las tablas
+// salud_animal_pos_* de docs/migracion-0005-pos-antifraude-react.sql.
+//
+// Convenciones heredadas del sistema React:
+// - Los ids son string con prefijo legible ('pos-cuenta-...'), como el
+//   resto de la app (ids VARCHAR(50) en Supabase, no UUID).
+// - Los usuarios se identifican por su usuario/correo del login (TEXT),
+//   no por UUID de Auth, hasta que se fusione la PR #3.
+// - Los montos son MXN (number con 2 decimales).
+// ============================================================================
+
+/** Motivo de cancelación: debe tener MÁS de 15 caracteres. */
+export const MOTIVO_MINIMO_CARACTERES = 15;
+
+/** Umbral de "monto alto" para marcar eventos sospechosos (P7).
+ *  PENDIENTE de confirmar por Edgar: valor provisional documentado, no
+ *  una decisión. Cambiar aquí cuando responda P7. */
+export const UMBRAL_MONTO_ALTO_MXN = 1000;
+
+/** Clínica (mismos datos que src/config/clinic.ts). */
+export const CLINICA_POS = {
+  nombre: 'Clínica Veterinaria Salud Animal',
+  direccion: 'José Bernardo Couto 226, México segunda sección, 57620 Cdad. Nezahualcóyotl, Méx.',
+  telefono: '55 7958 0706',
+  veterinarioReferencia: { nombre: 'Efrén Chávez', cedula: '1566897', titulo: 'MVZ.' }
+} as const;
+
+export type PosCategoriaConcepto =
+  | 'consulta'
+  | 'estudio'
+  | 'analisis'
+  | 'servicio'
+  | 'medicamento'
+  | 'otro';
+
+export interface PosConcepto {
+  id: string;
+  codigo: string;
+  nombre: string;
+  categoria: PosCategoriaConcepto;
+  /** Precio en MXN. La semilla es 0.00 cuando el catálogo no tenía precio (P5). */
+  precioMxn: number;
+  requiereReceta?: boolean;
+  servicioId?: string;
+  productoId?: string;
+  activo: boolean;
+}
+
+export type PosOrigenCargo =
+  | 'consulta'
+  | 'receta'
+  | 'estudio'
+  | 'servicio'
+  | 'venta'
+  | 'manual';
+
+export interface PosCargo {
+  id: string;
+  cuentaId: string;
+  conceptoId?: string;
+  descripcion: string;
+  cantidad: number;
+  precioUnitario: number;
+  subtotal: number;
+  origen: PosOrigenCargo;
+  creadoPor: string;
+  createdAt: string; // ISO
+}
+
+export type PosMetodoPago =
+  | 'efectivo'
+  | 'terminal' // Terminal Mercado Libre / Mercado Pago (P8: SIN folio)
+  | 'transferencia'
+  | 'tarjeta';
+
+export const POS_METODO_PAGO_LABELS: Record<PosMetodoPago, string> = {
+  efectivo: 'Efectivo',
+  terminal: 'Terminal Mercado Pago',
+  transferencia: 'Transferencia',
+  tarjeta: 'Tarjeta'
+};
+
+export interface PosPago {
+  id: string;
+  cuentaId: string;
+  turnoCajaId?: string;
+  metodo: PosMetodoPago;
+  monto: number;
+  /** Últimos 4 dígitos de la tarjeta/terminal. Opcional (P8). */
+  ultimos4?: string;
+  /** Referencia obligatoria solo para transferencia. */
+  referencia?: string;
+  creadoPor: string;
+  createdAt: string; // ISO
+}
+
+export interface PosDescuento {
+  id: string;
+  cuentaId: string;
+  tipo: 'descuento' | 'cortesia';
+  monto: number;
+  /** Motivo obligatorio (P4). */
+  motivo: string;
+  aplicadoPor: string;
+  createdAt: string; // ISO
+}
+
+export type PosTipoMovimiento =
+  | 'cargo'
+  | 'pago'
+  | 'descuento'
+  | 'reversa'
+  | 'ajuste'
+  | 'cancelacion'
+  | 'cierre';
+
+export interface PosMovimiento {
+  id: string;
+  cuentaId: string;
+  tipo: PosTipoMovimiento;
+  monto: number;
+  motivo?: string;
+  creadoPor: string;
+  createdAt: string; // ISO
+}
+
+export type PosEstadoCuenta =
+  | 'abierta'
+  | 'cobrada'
+  | 'cancelada'
+  | 'cerrada_sin_cobro';
+
+export interface PosCuenta {
+  id: string;
+  folio: string;
+  patientId?: string;
+  patientName?: string;
+  ownerName?: string;
+  consultaId?: string;
+  reciboId?: string;
+  trabajador: string;
+  estado: PosEstadoCuenta;
+  totalEsperado: number;
+  totalCobrado: number;
+  motivoCancelacion?: string;
+  cargos: PosCargo[];
+  pagos: PosPago[];
+  descuentos: PosDescuento[];
+  movimientos: PosMovimiento[];
+  createdAt: string; // ISO
+  cerradaEn?: string; // ISO
+}
+
+export interface PosTurnoCaja {
+  id: string;
+  usuario: string;
+  nombreTurno: string;
+  fondoInicial: number;
+  estado: 'abierto' | 'cerrado';
+  abiertoEn: string; // ISO
+  cerradoEn?: string; // ISO
+}
+
+export interface PosCorteCaja {
+  id: string;
+  turnoCajaId: string;
+  /** Lo que el cajero contó (se captura ANTES de ver lo esperado). */
+  contadoEfectivo: number;
+  esperadoEfectivo: number;
+  esperadoTerminal: number;
+  esperadoTransferencia: number;
+  /** contadoEfectivo - esperadoEfectivo (sobrante positivo, faltante negativo). */
+  diferencia: number;
+  cerradoPor: string;
+  createdAt: string; // ISO
+}
+
+export interface PosRetiro {
+  id: string;
+  turnoCajaId: string;
+  monto: number;
+  motivo: string;
+  retiradoPor: string;
+  /** Doble confirmación: quien confirma debe ser distinto de quien retira. */
+  confirmadoPor: string;
+  confirmadoEn: string; // ISO
+}
+
+export type PosEstadoCambioTurno = 'pendiente' | 'aceptado' | 'rechazado';
+
+export interface PosCambioTurno {
+  id: string;
+  turnoSalienteId?: string;
+  turnoEntranteId?: string;
+  solicitadoPor: string;
+  aceptadoPor?: string;
+  estado: PosEstadoCambioTurno;
+  motivoRechazo?: string;
+  creadoEn: string; // ISO
+  resueltoEn?: string; // ISO
+}
+
+export interface PosAuditoriaEvento {
+  id: string;
+  actor: string;
+  accion: string;
+  entidad: string;
+  entidadId?: string;
+  detalle: Record<string, unknown>;
+  hashPrevio?: string;
+  hashActual?: string;
+  createdAt: string; // ISO
+}
+
+/** Snapshot inalterable de un "Borrar y cerrar". Solo lo ve el admin. */
+export interface PosRegistroBorrado {
+  id: string;
+  cuentaId?: string;
+  usuario: string;
+  inicioEn: string; // ISO
+  cierreEn: string; // ISO
+  dispositivo?: string;
+  montoTotalEsperado: number;
+  /** Copia completa: consulta, receta, estudios, venta, servicios,
+   *  conceptos y monto total esperado. */
+  snapshot: PosSnapshotBorrado;
+  createdAt: string; // ISO
+}
+
+export interface PosSnapshotBorrado {
+  folioCuenta?: string;
+  paciente?: string;
+  tutor?: string;
+  trabajador: string;
+  consulta?: { sintomas?: string; notas?: string; receta?: string };
+  cargos: Array<{ descripcion: string; cantidad: number; precioUnitario: number; subtotal: number; origen: string }>;
+  pagos: Array<{ metodo: string; monto: number }>;
+  descuentos: Array<{ tipo: string; monto: number; motivo: string }>;
+  montoTotalEsperado: number;
+  montoTotalCobrado: number;
+}
+
+export interface PosPerfilTrabajador {
+  userKey: string;
+  nombreMostrar: string;
+  cedulaProfesional?: string;
+  titulo: string;
+  activo: boolean;
+}
+
+export interface PosMedicamento {
+  id: string;
+  conceptoId?: string;
+  nombreComercial?: string;
+  principioActivo: string;
+  presentacion?: string;
+  concentracion?: string;
+  dosisHabitual?: string;
+  via?: string;
+  requiereReceta: boolean;
+  activo: boolean;
+}
+
+/** Evento unificado para el reporte de trabajadores (solo admin). */
+export type PosEventoTrabajador =
+  | { tipo: 'cuenta_cobrada'; fecha: string; trabajador: string; folio: string; paciente?: string; monto: number; metodoPago?: string }
+  | { tipo: 'cuenta_cancelada'; fecha: string; trabajador: string; folio: string; paciente?: string; monto: number; motivo: string; sospechoso?: boolean }
+  | { tipo: 'borrar_y_cerrar'; fecha: string; trabajador: string; folio: string; paciente?: string; monto: number; inicioEn: string; cierreEn: string; sospechoso: boolean }
+  | { tipo: 'corte_con_diferencia'; fecha: string; trabajador: string; folio: string; monto: number; diferencia: number; sospechoso: boolean }
+  | { tipo: 'retiro'; fecha: string; trabajador: string; folio: string; monto: number; motivo: string };
+
+/** Roles del sistema React (los de authService/rbacService). */
+export type PosRolUsuario = 'Administrador' | 'Veterinario' | 'Recepcion';

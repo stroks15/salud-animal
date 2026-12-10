@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import html2pdf from 'html2pdf.js';
 import { Patient } from '../../domain/types';
 import { formatDate } from '../../utils/dateUtils';
+import { CLINICA_POS } from '../../domain/posTypes';
 
 interface PrescriptionModalProps {
   isOpen: boolean;
@@ -13,6 +14,12 @@ interface PrescriptionModalProps {
   prescriptionText: string;
   dateStr?: string;
   autoPrint?: boolean;
+  /** Síntomas observados (se auto-llenan desde la consulta). */
+  sintomas?: string;
+  /** Recomendaciones al tutor (se auto-llenan desde la consulta). */
+  recomendaciones?: string;
+  /** Próxima cita real vinculada a la consulta (migración 0005). */
+  proximaCita?: { date: string; time: string; reason: string };
 }
 
 export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
@@ -21,10 +28,13 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
   onSave,
   patient,
   vetName,
-  vetLicenseNumber = 'MP 8472-VET',
+  vetLicenseNumber = '',
   prescriptionText,
   dateStr,
-  autoPrint = false
+  autoPrint = false,
+  sintomas,
+  recomendaciones,
+  proximaCita
 }) => {
   if (!isOpen) return null;
 
@@ -38,9 +48,12 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
     `*Paciente:* ${patient.name} (${patient.species} - ${patient.breed})\n` +
     `*Tutor:* ${patient.ownerName}\n` +
     `*Fecha:* ${dateFormatted}\n` +
-    `*Veterinario asignado:* ${vetName} (${vetLicenseNumber})\n\n` +
+    `*Veterinario asignado:* ${vetName} (${vetLicenseNumber || 'Sin cédula registrada'})\n\n` +
+    (sintomas ? `*Síntomas:*\n${sintomas}\n\n` : '') +
     `*RP / Indicaciones médicas:*\n` +
     `${prescriptionText}\n\n` +
+    (recomendaciones ? `*Recomendaciones:*\n${recomendaciones}\n\n` : '') +
+    (proximaCita ? `*Próxima cita:* ${proximaCita.date} a las ${proximaCita.time} (${proximaCita.reason})\n\n` : '') +
     `_Clínica Veterinaria Salud Animal — Consulta y tratamiento_`;
 
   const whatsappUrl = cleanPhone
@@ -58,12 +71,14 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
     if (actionsBar) actionsBar.style.display = 'none';
 
     const cleanPatientName = (patient.name || 'Paciente').replace(/\s+/g, '_');
+    // Formato de la receta oficial (PDF de Edgar): media carta apaisada
+    // (8,5 × 5,5 in = 215,9 × 139,7 mm).
     const opt = {
-      margin: [10, 10, 10, 10] as [number, number, number, number],
+      margin: [8, 8, 8, 8] as [number, number, number, number],
       filename: `Receta_${cleanPatientName}.pdf`,
       image: { type: 'jpeg' as const, quality: 0.98 },
       html2canvas: { scale: 2, useCORS: true, logging: false },
-      jsPDF: { unit: 'mm' as const, format: 'a4', orientation: 'portrait' as const },
+      jsPDF: { unit: 'mm' as const, format: [215.9, 139.7] as [number, number], orientation: 'landscape' as const },
       pagebreak: { mode: ['css', 'legacy'] }
     };
 
@@ -79,6 +94,16 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
       window.print();
     }
   };
+
+  // El nombre y la cédula del pie son los del veterinario que atendió,
+  // nunca un pie fijo. La referencia del PDF oficial (MVZ. Efrén Chávez,
+  // cédula 1566897) solo se usa cuando el veterinario no tiene cédula
+  // registrada en su perfil de trabajador (migración 0005).
+  const vetNombrePie = vetName;
+  const vetCedulaPie = vetLicenseNumber || CLINICA_POS.veterinarioReferencia.cedula;
+  const vetCedulaNota = vetLicenseNumber
+    ? ''
+    : ' (cédula de referencia del PDF oficial; registrar la del veterinario en su perfil)';
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-[70] flex items-start sm:items-center justify-center p-3 sm:p-md pt-6 sm:pt-10 animate-fade-in overflow-y-auto print:bg-white print:p-8 print:static print:block print:inset-auto print:backdrop-blur-none">
@@ -96,24 +121,22 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
 
         {/* Tarjeta imprimible de Receta Médica */}
         <div id="prescription-printable-card" className="flex flex-col gap-6 bg-white p-2 rounded-xl">
-          {/* Encabezado Membretado Impresión / Vista */}
-          <div className="flex items-center justify-between border-b-2 border-purple-900/30 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-[#1D1426] text-white flex items-center justify-center leading-none shadow-md shrink-0">
-                <span className="material-symbols-outlined text-[28px] leading-none text-[#BFDBFE] block text-center">pets</span>
-              </div>
-              <div className="flex flex-col justify-center">
-                <h2 className="font-display-lg text-xl font-bold text-[#1D1426] leading-snug">
-                  Clínica Veterinaria Salud Animal
-                </h2>
-                <p className="text-xs text-slate-600 font-medium leading-none mt-0.5">
-                  Atención clínica, cirugía y fármacos • Receta médica oficial
-                </p>
-              </div>
+          {/* Banda azul de la receta oficial (media carta apaisada) */}
+          <div className="bg-[#1E40AF] text-white rounded-t-2xl px-5 py-3 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-white text-[#1E40AF] flex items-center justify-center leading-none shrink-0">
+              <span className="material-symbols-outlined text-[24px] leading-none block text-center">local_hospital</span>
             </div>
-            <div className="flex items-center justify-end shrink-0">
-              <span className="inline-flex items-center justify-center px-4 py-1.5 bg-purple-50 text-[#1E40AF] border border-purple-200 rounded-full text-xs font-bold leading-none">
-                {dateFormatted}
+            <div className="flex flex-col justify-center">
+              <h2 className="font-display-lg text-lg font-bold leading-snug">
+                CLÍNICA VETERINARIA "SALUD ANIMAL" 24 HRS
+              </h2>
+              <p className="text-[11px] text-blue-100 font-medium leading-none mt-0.5">
+                Atención clínica, cirugía y fármacos
+              </p>
+            </div>
+            <div className="ml-auto flex items-center shrink-0">
+              <span className="inline-flex items-center justify-center px-4 py-1.5 bg-white text-[#1E40AF] rounded-full text-xs font-bold leading-none">
+                RECETA · {dateFormatted}
               </span>
             </div>
           </div>
@@ -131,9 +154,21 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
               <span className="text-[10px] font-medium text-slate-500">Tutor & profesional</span>
               <span className="text-xs text-slate-900">Tutor: <strong className="font-semibold">{patient.ownerName}</strong></span>
               <span className="text-xs text-slate-700 font-medium">Tel: {patient.ownerPhone || 'Sin teléfono'}</span>
-              <span className="text-xs text-[#1E40AF] font-semibold mt-1">Vet: {vetName} ({vetLicenseNumber})</span>
+              <span className="text-xs text-[#1E40AF] font-semibold mt-1">Vet: {vetName} ({vetLicenseNumber || 'Sin cédula registrada'})</span>
             </div>
           </div>
+
+          {/* Síntomas (auto-llenados desde la consulta) */}
+          {sintomas && (
+            <div className="flex flex-col gap-2 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+              <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+                <span className="font-display-lg text-base font-bold text-[#1E40AF]">Síntomas</span>
+              </div>
+              <div className="text-sm text-slate-900 font-medium leading-relaxed whitespace-pre-line">
+                {sintomas}
+              </div>
+            </div>
+          )}
 
           {/* Indicaciones Médicas */}
           <div className="flex flex-col gap-2 min-h-[180px] bg-purple-50/30 p-6 rounded-2xl border border-purple-200/80">
@@ -146,6 +181,28 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
             </div>
           </div>
 
+          {/* Recomendaciones (auto-llenadas desde la consulta) */}
+          {recomendaciones && (
+            <div className="flex flex-col gap-2 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+              <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+                <span className="font-display-lg text-base font-bold text-[#1E40AF]">Recomendaciones</span>
+              </div>
+              <div className="text-sm text-slate-900 font-medium leading-relaxed whitespace-pre-line">
+                {recomendaciones}
+              </div>
+            </div>
+          )}
+
+          {/* Próxima cita real vinculada a la consulta */}
+          {proximaCita && (
+            <div className="flex flex-col gap-1 bg-blue-50 p-4 rounded-2xl border border-blue-200">
+              <span className="font-display-lg text-base font-bold text-[#1E40AF]">Próxima cita</span>
+              <span className="text-sm text-slate-900 font-medium">
+                {proximaCita.date} a las {proximaCita.time} — {proximaCita.reason}
+              </span>
+            </div>
+          )}
+
           {/* Pie de Receta: Sello & Firma del Veterinario */}
           <div className="flex items-end justify-between pt-4 border-t border-slate-200">
             <div className="text-xs text-slate-500 font-medium">
@@ -154,10 +211,17 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
             </div>
 
             <div className="flex flex-col items-center justify-center min-w-[200px] border-t-2 border-slate-400 pt-1 text-center">
-              <span className="font-semibold text-sm text-slate-900">{vetName}</span>
-              <span className="text-xs text-slate-600 font-medium">{vetLicenseNumber}</span>
+              <span className="font-semibold text-sm text-slate-900">{vetNombrePie}</span>
+              <span className="text-xs text-slate-600 font-medium">{vetCedulaPie}{vetCedulaNota}</span>
               <span className="text-[10px] text-slate-400 font-medium mt-0.5">Firma y sello profesional</span>
             </div>
+          </div>
+
+          {/* Pie azul de la receta oficial */}
+          <div className="bg-[#1E40AF] text-white rounded-b-2xl px-5 py-2.5 flex items-center justify-between text-[11px] font-medium">
+            <span>Tel. {CLINICA_POS.telefono}</span>
+            <span>{CLINICA_POS.direccion}</span>
+            <span>Cédula {vetCedulaPie} · {vetNombrePie}</span>
           </div>
         </div>
 

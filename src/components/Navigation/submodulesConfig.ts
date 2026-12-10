@@ -43,6 +43,9 @@ export const getSubmodulesForModule = (activeModule: ActiveModule): SubmoduleCon
       return [
         { id: 'nueva-facturacion', label: 'Nueva facturación', icon: 'point_of_sale' },
         { id: 'historial-cobros', label: 'Historial de cobros', icon: 'receipt_long' },
+        // POS y control antifraude (Prompt Maestro, migración 0005).
+        { id: 'caja-pos', label: 'Caja y turnos', icon: 'account_balance_wallet' },
+        { id: 'reporte-trabajadores', label: 'Reporte de trabajadores', icon: 'group' },
       ];
     default:
       return [];
