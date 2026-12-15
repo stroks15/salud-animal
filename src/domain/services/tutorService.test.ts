@@ -354,3 +354,51 @@ describe('tutorService', () => {
   });
 });
 
+
+
+describe('tutorService: reutilización y edición acotada', () => {
+  const tutorUuid = '11111111-1111-4111-8111-111111111111';
+  const otroTutorUuid = '22222222-2222-4222-8222-222222222222';
+  const pacientes: Patient[] = [
+    {
+      id: 'p1', ownerId: tutorUuid, name: 'Rocky', species: 'Canino', breed: 'Labrador',
+      sex: 'Macho', birthDate: '2018-03-12', weightKg: 30,
+      ownerName: 'Ana Gomez', ownerPhone: '5512345678', status: 'active', weightHistory: []
+    },
+    {
+      id: 'p2', ownerId: otroTutorUuid, name: 'Muna', species: 'Felino', breed: 'Siamés',
+      sex: 'Hembra', birthDate: '2020-06-15', weightKg: 4,
+      ownerName: 'Ana Gomez', ownerPhone: '5587654321', status: 'active', weightHistory: []
+    }
+  ];
+
+  it('getUniqueTutores expone el uuid real del tutor para reutilizarlo', () => {
+    const tutores = getUniqueTutores([pacientes[0]]);
+    expect(tutores).toHaveLength(1);
+    expect(tutores[0].ownerId).toBe(tutorUuid);
+  });
+
+  it('updateTutorAndPetInfo por ownerId no toca al tutor homónimo', () => {
+    const updated = updateTutorAndPetInfo(pacientes, 'Ana Gomez', {
+      newOwnerName: 'Ana Gomez Editada',
+      newOwnerPhone: '5500001111',
+      ownerId: tutorUuid,
+      petUpdates: { p1: { weightKg: 31 } }
+    });
+    expect(updated.find(p => p.id === 'p1')?.ownerName).toBe('Ana Gomez Editada');
+    expect(updated.find(p => p.id === 'p1')?.weightKg).toBe(31);
+    expect(updated.find(p => p.id === 'p2')?.ownerName).toBe('Ana Gomez');
+    expect(updated.find(p => p.id === 'p2')?.ownerPhone).toBe('5587654321');
+  });
+
+  it('createPetForTutor no inventa raza ni fecha de nacimiento', () => {
+    const { newPet } = createPetForTutor(
+      pacientes,
+      { ownerId: tutorUuid, ownerName: 'Ana Gomez', ownerPhone: '5512345678' },
+      { name: 'Thor', species: 'Canino' }
+    );
+    expect(newPet.ownerId).toBe(tutorUuid);
+    expect(newPet.breed).toBe('');
+    expect(newPet.birthDate).toBe('');
+  });
+});

@@ -14,8 +14,10 @@ import {
   aplicarDescuentoEnCuenta,
   calcularHashCadena,
   calcularTotalesCuenta,
+  calcularEsperadoCorteCiego,
   cancelarCuentaConMotivo,
   caracteresRestantesMotivo,
+  cargoEstaReversado,
   cerrarTurnoCiego,
   crearCuentaPos,
   crearRegistroBorrado,
@@ -28,9 +30,10 @@ import {
   registrarPagoEnCuenta,
   resumirSemanaTrabajador,
   solicitarCambioTurno,
+  validarResolucionCambioTurno,
   validarRetiroDobleConfirmacion
 } from './posService';
-import type { PosCuenta, PosPago } from '../posTypes';
+import type { PosCuenta, PosPago, PosRetiro } from '../posTypes';
 
 function cuentaConCargo(monto = 500): PosCuenta {
   let cuenta = crearCuentaPos({ patientId: 'patient-1', trabajador: 'Luis' });
@@ -177,19 +180,56 @@ describe('descuentos y cortesías (P4)', () => {
 });
 
 describe('corrección con reversa (inmutabilidad)', () => {
-  it('la reversa no borra ni edita el cargo original', () => {
+  it('la reversa es un movimiento: no borra ni edita el cargo original ni crea un cargo negativo', () => {
     const cuenta = cuentaConCargo(500);
     const cargoId = cuenta.cargos[0].id;
-    const corregida = crearReversaDeCargo(
+    const { cuenta: corregida, movimiento } = crearReversaDeCargo(
       cuenta,
       cargoId,
       'Se cobró por error la consulta',
       'Luis'
     );
-    expect(corregida.cargos).toHaveLength(2);
+    // La tabla de cargos tiene CHECK subtotal >= 0: un cargo negativo
+    // sería rechazado por la base; la corrección vive en movimientos.
+    expect(corregida.cargos).toHaveLength(1);
     expect(corregida.cargos[0].subtotal).toBe(500);
-    expect(corregida.cargos[1].subtotal).toBe(-500);
-    expect(calcularTotalesCuenta(corregida).totalEsperado).toBe(0);
+    expect(movimiento.tipo).toBe('reversa');
+    expect(movimiento.monto).toBe(-500);
+    expect(movimiento.cargoId).toBe(cargoId);
+    expect(cargoEstaReversado(corregida, cargoId)).toBe(true);
+    const totales = calcularTotalesCuenta(corregida);
+    expect(totales.totalEsperado).toBe(0);
+    expect(totales.totalReversas).toBe(500);
+    expect(totales.saldoPendiente).toBe(0);
+  });
+
+  it('un cargo no se reversa dos veces y la reversa exige motivo largo', () => {
+    const cuenta = cuentaConCargo(500);
+    const cargoId = cuenta.cargos[0].id;
+    expect(() => crearReversaDeCargo(cuenta, cargoId, 'Error', 'Luis')).toThrow(
+      'más de 15 caracteres'
+    );
+    const { cuenta: corregida } = crearReversaDeCargo(
+      cuenta,
+      cargoId,
+      'Se cobró por error la consulta',
+      'Luis'
+    );
+    expect(() =>
+      crearReversaDeCargo(corregida, cargoId, 'Otra vez el mismo error', 'Luis')
+    ).toThrow('ya fue reversado');
+  });
+
+  it('no se reversa un cargo mayor al saldo pendiente (parte ya cobrada)', () => {
+    let cuenta = cuentaConCargo(500);
+    cuenta = registrarPagoEnCuenta(cuenta, {
+      metodo: 'efectivo',
+      monto: 200,
+      creadoPor: 'Luis'
+    }).cuenta;
+    expect(() =>
+      crearReversaDeCargo(cuenta, cuenta.cargos[0].id, 'Se cobró por error la consulta', 'Luis')
+    ).toThrow('saldo pendiente');
   });
 });
 
@@ -228,25 +268,57 @@ describe('turnos de caja y cierre ciego', () => {
     ).toThrow('Ya hay un turno');
   });
 
-  it('el cierre ciego calcula lo esperado y la diferencia', () => {
+  it('el cierre ciego: esperado = fondo inicial + efectivo − retiros, con desglose', () => {
     const turno = abrirTurnoCaja({ usuario: 'Luis', fondoInicial: 500, turnoAbiertoExistente: null });
     const pagos: PosPago[] = [
-      { id: 'p1', cuentaId: 'c1', metodo: 'efectivo', monto: 300, creadoPor: 'Luis', createdAt: '' },
-      { id: 'p2', cuentaId: 'c1', metodo: 'terminal', monto: 200, creadoPor: 'Luis', createdAt: '' },
-      { id: 'p3', cuentaId: 'c2', metodo: 'transferencia', monto: 150, creadoPor: 'Luis', createdAt: '' }
+      { id: 'p1', cuentaId: 'c1', turnoCajaId: turno.id, metodo: 'efectivo', monto: 300, creadoPor: 'Luis', createdAt: '' },
+      { id: 'p2', cuentaId: 'c1', turnoCajaId: turno.id, metodo: 'terminal', monto: 200, creadoPor: 'Luis', createdAt: '' },
+      { id: 'p3', cuentaId: 'c2', turnoCajaId: turno.id, metodo: 'transferencia', monto: 150, creadoPor: 'Luis', createdAt: '' },
+      { id: 'p4', cuentaId: 'c3', turnoCajaId: turno.id, metodo: 'tarjeta', monto: 50, creadoPor: 'Luis', createdAt: '' },
+      // Pago de OTRO turno: no debe contar en este corte.
+      { id: 'p5', cuentaId: 'c4', turnoCajaId: 'pos-turno-otro', metodo: 'efectivo', monto: 999, creadoPor: 'Luis', createdAt: '' }
     ];
-    // Contado 280 contra 300 esperados: faltante de 20.
+    const retiros: PosRetiro[] = [
+      { id: 'r1', turnoCajaId: turno.id, monto: 120, motivo: 'Compra de insumos', retiradoPor: 'Luis', confirmadoPor: 'Carlos', confirmadoEn: '' },
+      { id: 'r2', turnoCajaId: 'pos-turno-otro', monto: 999, motivo: 'Otro turno', retiradoPor: 'Luis', confirmadoPor: 'Carlos', confirmadoEn: '' }
+    ];
+    const esperado = calcularEsperadoCorteCiego({ turno, pagos, retiros });
+    expect(esperado.fondoInicial).toBe(500);
+    expect(esperado.pagosEfectivo).toBe(300);
+    expect(esperado.totalRetiros).toBe(120);
+    expect(esperado.esperadoEfectivo).toBe(680);
+    expect(esperado.esperadoTerminal).toBe(250);
+    expect(esperado.esperadoTransferencia).toBe(150);
+
+    // Contado 660 contra 680 esperados: faltante de 20.
     const { corte, turno: cerrado } = cerrarTurnoCiego({
       turno,
-      contadoEfectivo: 280,
+      contadoEfectivo: 660,
       pagos,
+      retiros,
       cerradoPor: 'Luis'
     });
-    expect(corte.esperadoEfectivo).toBe(300);
-    expect(corte.esperadoTerminal).toBe(200);
+    expect(corte.esperadoEfectivo).toBe(680);
+    expect(corte.esperadoTerminal).toBe(250);
     expect(corte.esperadoTransferencia).toBe(150);
     expect(corte.diferencia).toBe(-20);
+    expect(corte.fondoInicial).toBe(500);
+    expect(corte.totalRetiros).toBe(120);
     expect(cerrado.estado).toBe('cerrado');
+  });
+
+  it('sin retiros, el fondo inicial sí forma parte de lo esperado', () => {
+    const turno = abrirTurnoCaja({ usuario: 'Luis', fondoInicial: 500, turnoAbiertoExistente: null });
+    const { corte } = cerrarTurnoCiego({
+      turno,
+      contadoEfectivo: 800,
+      pagos: [
+        { id: 'p1', cuentaId: 'c1', metodo: 'efectivo', monto: 300, creadoPor: 'Luis', createdAt: '' }
+      ],
+      cerradoPor: 'Luis'
+    });
+    expect(corte.esperadoEfectivo).toBe(800);
+    expect(corte.diferencia).toBe(0);
   });
 });
 
@@ -267,6 +339,35 @@ describe('cambio de turno (P2: evento, sin horario)', () => {
     const cambio = solicitarCambioTurno('pos-turno-1', 'Luis');
     expect(cambio.estado).toBe('pendiente');
     expect(cambio.solicitadoPor).toBe('Luis');
+  });
+
+  it('lo resuelve otro usuario; el rechazo exige motivo y no se resuelve dos veces', () => {
+    const base = { estado: 'pendiente', solicitadoPor: 'Luis', aceptado: true };
+    expect(() => validarResolucionCambioTurno({ ...base, resueltoPor: 'Luis' })).toThrow(
+      'distinto'
+    );
+    expect(() => validarResolucionCambioTurno({ ...base, resueltoPor: ' luis ' })).toThrow(
+      'distinto'
+    );
+    expect(() =>
+      validarResolucionCambioTurno({ ...base, resueltoPor: 'Carlos', aceptado: false })
+    ).toThrow('motivo');
+    expect(() =>
+      validarResolucionCambioTurno({
+        ...base,
+        estado: 'aceptado',
+        resueltoPor: 'Carlos'
+      })
+    ).toThrow('ya fue resuelto');
+    expect(() => validarResolucionCambioTurno({ ...base, resueltoPor: 'Carlos' })).not.toThrow();
+    expect(() =>
+      validarResolucionCambioTurno({
+        ...base,
+        resueltoPor: 'Carlos',
+        aceptado: false,
+        motivoRechazo: 'Todavía hay pacientes en espera'
+      })
+    ).not.toThrow();
   });
 });
 

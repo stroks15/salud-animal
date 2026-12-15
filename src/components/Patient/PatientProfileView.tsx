@@ -6,6 +6,7 @@ import { getEffectiveVaccineNextDueDate } from '../../domain/services/vaccineSer
 import { getEffectiveAppointmentStatus } from '../../domain/services/agendaService';
 import { SURGERY_STATUS_LABELS, SURGERY_STATUS_ORDER, formatSurgeryStatusUpdatedAt } from '../../domain/services/surgeryStatusService';
 import { NewPatientModal } from './NewPatientModal';
+import { getUniqueTutores } from '../../domain/services/tutorService';
 import { PrescriptionModal } from './PrescriptionModal';
 import { AppNotificationModal } from '../Common/AppNotificationModal';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
@@ -1053,6 +1054,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
       {/* New Patient Modal */}
       {showNewPatientModal && (
         <NewPatientModal
+          existingTutores={getUniqueTutores(patients)}
           onClose={() => setShowNewPatientModal(false)}
           onAddPatient={(data) => {
             if (onAddPatient) {

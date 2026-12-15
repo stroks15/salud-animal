@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { 
   mapRowToPatient, 
   mapRowToClinicalNote, 
@@ -13,8 +13,14 @@ import {
   mapRowToVaccineDosis,
   mapRowToSupplierQuote,
   mapRowToBillReceipt,
-  formatUserFriendlyErrorMessage
+  formatUserFriendlyErrorMessage,
+  guardarConsultaClinicaSecuencial,
+  insertPatientToSupabase,
+  updatePatientInSupabase,
+  limpiarCachePersistenciaPacientes,
+  type ClienteSupabaseMinimo
 } from './supabaseService';
+import type { Patient, ClinicalNote } from '../types';
 
 describe('supabaseService row mappers', () => {
   it('should map DB row to Patient domain model', () => {
@@ -356,3 +362,224 @@ describe('formatUserFriendlyErrorMessage', () => {
   });
 });
 
+
+
+// =============================================================================
+// Cliente simulado: registra cada operación en orden para verificar el
+// guardado secuencial de la consulta y la reutilización del tutor sin
+// tocar Supabase real.
+// =============================================================================
+
+interface OperacionSimulada {
+  tabla: string;
+  accion: string;
+  payload?: any;
+  filtros: Array<[string, any]>;
+}
+
+const PACIENTE_UUID = '33333333-3333-4333-8333-333333333333';
+const TUTOR_UUID = '11111111-1111-4111-8111-111111111111';
+const TUTOR_NUEVO_UUID = '44444444-4444-4444-8444-444444444444';
+const CONSULTA_UUID = '55555555-5555-4555-8555-555555555555';
+const PROXIMA_CITA_UUID = '66666666-6666-4666-8666-666666666666';
+
+function crearClienteSimulado(opciones: {
+  tutorExistente?: any;
+  perfilVeterinario?: any;
+  errorAlActualizarConsulta?: any;
+} = {}): { cliente: ClienteSupabaseMinimo; operaciones: OperacionSimulada[] } {
+  const operaciones: OperacionSimulada[] = [];
+
+  const cliente: ClienteSupabaseMinimo = {
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { email: 'veterinaria@salud-animal.mx', user_metadata: {}, app_metadata: {} } } }
+      })
+    },
+    from: (tabla: string) => {
+      const op: OperacionSimulada = { tabla, accion: 'select', filtros: [] };
+      const builder: any = {
+        insert: (payload: any) => { op.accion = 'insert'; op.payload = payload; operaciones.push(op); return builder; },
+        update: (payload: any) => { op.accion = 'update'; op.payload = payload; operaciones.push(op); return builder; },
+        upsert: (payload: any) => { op.accion = 'upsert'; op.payload = payload; operaciones.push(op); return builder; },
+        delete: () => { op.accion = 'delete'; operaciones.push(op); return builder; },
+        select: () => builder,
+        eq: (columna: string, valor: any) => { op.filtros.push([columna, valor]); return builder; },
+        in: (columna: string, valor: any) => { op.filtros.push([columna, valor]); return builder; },
+        order: () => builder,
+        limit: () => builder,
+        maybeSingle: async () => ({ data: opciones.tutorExistente ?? null, error: null }),
+        single: async () => {
+          if (tabla === 'salud_animal_consultas_clinicas') return { data: { id: CONSULTA_UUID }, error: null };
+          if (tabla === 'salud_animal_pacientes') return { data: { id: PACIENTE_UUID }, error: null };
+          if (tabla === 'salud_animal_tutores') return { data: { id: TUTOR_NUEVO_UUID }, error: null };
+          return { data: { id: 'sin-id' }, error: null };
+        },
+        then: (resolve: (valor: any) => void) => {
+          if (tabla === 'salud_animal_pos_perfiles_trabajador') {
+            operaciones.push(op);
+            resolve({ data: opciones.perfilVeterinario ? [opciones.perfilVeterinario] : [], error: null });
+            return;
+          }
+          if (tabla === 'salud_animal_consultas_clinicas' && op.accion === 'update' && opciones.errorAlActualizarConsulta) {
+            resolve({ data: null, error: opciones.errorAlActualizarConsulta });
+            return;
+          }
+          resolve({ data: null, error: null });
+        }
+      };
+      return builder;
+    }
+  };
+
+  return { cliente, operaciones };
+}
+
+const pacienteBase: Patient = {
+  id: 'patient-local-1',
+  ownerId: TUTOR_UUID,
+  ownerName: 'Ana Gomez',
+  ownerPhone: '5512345678',
+  name: 'Rocky',
+  species: 'Canino',
+  breed: 'Labrador',
+  sex: 'Macho',
+  birthDate: '2018-03-12',
+  status: 'active',
+  weightKg: 30,
+  alerts: [],
+  weightHistory: []
+};
+
+describe('guardado secuencial de consulta (sin carrera)', () => {
+  beforeEach(() => limpiarCachePersistenciaPacientes());
+
+  const nota: ClinicalNote = {
+    id: 'note-local-1',
+    patientId: PACIENTE_UUID,
+    date: '2026-12-15T10:00:00.000Z',
+    vetName: 'Dra. Prueba',
+    notes: 'Diagnóstico de prueba',
+    prescription: 'Tratamiento de prueba',
+    sintomas: 'Tos leve',
+    recomendaciones: 'Reposo en casa',
+    proximaCitaId: PROXIMA_CITA_UUID
+  };
+
+  it('inserta primero y actualiza ESA fila por el uuid devuelto, nunca la más reciente', async () => {
+    const { cliente, operaciones } = crearClienteSimulado({
+      perfilVeterinario: {
+        user_key: 'veterinaria@salud-animal.mx',
+        nombre_mostrar: 'Dra. Perfil',
+        cedula_profesional: '1234567'
+      }
+    });
+
+    const resultado = await guardarConsultaClinicaSecuencial(nota, { cliente });
+
+    expect(resultado).toEqual({ success: true, id: CONSULTA_UUID });
+    const consultas = operaciones.filter(op => op.tabla === 'salud_animal_consultas_clinicas');
+    // Orden secuencial: insert y después update, sin select de «la más reciente».
+    expect(consultas.map(op => op.accion)).toEqual(['insert', 'update']);
+    expect(consultas[0].payload.paciente_id).toBe(PACIENTE_UUID);
+    expect(consultas[0].payload.sintomas).toBeUndefined();
+    expect(consultas[1].filtros).toEqual([['id', CONSULTA_UUID]]);
+    expect(consultas[1].payload).toMatchObject({
+      sintomas: 'Tos leve',
+      recomendaciones: 'Reposo en casa',
+      proxima_cita_id: PROXIMA_CITA_UUID,
+      veterinario_user_key: 'veterinaria@salud-animal.mx',
+      veterinario_nombre: 'Dra. Perfil',
+      veterinario_cedula: '1234567'
+    });
+  });
+
+  it('si el segundo paso falla, devuelve el id creado y un error claro en español', async () => {
+    const { cliente } = crearClienteSimulado({
+      errorAlActualizarConsulta: { message: 'fallo de red simulado' }
+    });
+
+    const resultado = await guardarConsultaClinicaSecuencial(nota, { cliente });
+
+    expect(resultado.success).toBe(false);
+    expect(resultado.id).toBe(CONSULTA_UUID);
+    expect(resultado.error).toContain('La consulta se guardó, pero no se pudieron guardar');
+  });
+});
+
+describe('alta y edición de paciente/tutor acotadas', () => {
+  beforeEach(() => limpiarCachePersistenciaPacientes());
+
+  it('tutor existente: reutiliza su fila (mismo uuid) sin crear duplicados ni reescribirla', async () => {
+    const { cliente, operaciones } = crearClienteSimulado({
+      tutorExistente: { id: TUTOR_UUID, nombre: 'Ana Gomez', telefono: '5512345678', direccion: null }
+    });
+
+    const resultado = await insertPatientToSupabase(pacienteBase, cliente);
+
+    expect(resultado.success).toBe(true);
+    expect(resultado.ownerId).toBe(TUTOR_UUID);
+    const tutores = operaciones.filter(op => op.tabla === 'salud_animal_tutores');
+    expect(tutores.filter(op => ['insert', 'upsert', 'update'].includes(op.accion))).toEqual([]);
+    const insertPaciente = operaciones.find(
+      op => op.tabla === 'salud_animal_pacientes' && op.accion === 'insert'
+    );
+    expect(insertPaciente?.payload.tutor_id).toBe(TUTOR_UUID);
+  });
+
+  it('tutor nuevo: crea una sola fila y vincula al paciente a su uuid', async () => {
+    const { cliente, operaciones } = crearClienteSimulado();
+
+    const resultado = await insertPatientToSupabase(
+      { ...pacienteBase, ownerId: 'owner-local-1' },
+      cliente
+    );
+
+    expect(resultado.success).toBe(true);
+    expect(resultado.ownerId).toBe(TUTOR_NUEVO_UUID);
+    expect(
+      operaciones.filter(op => op.tabla === 'salud_animal_tutores' && op.accion === 'insert')
+    ).toHaveLength(1);
+  });
+
+  it('alta sin tutor: no escribe nada y devuelve error en español', async () => {
+    const { cliente, operaciones } = crearClienteSimulado();
+
+    const resultado = await insertPatientToSupabase(
+      { ...pacienteBase, ownerName: '  ' },
+      cliente
+    );
+
+    expect(resultado.success).toBe(false);
+    expect(resultado.error).toContain('tutor es obligatorio');
+    expect(operaciones).toEqual([]);
+  });
+
+  it('editar un paciente no reescribe a los demás ni a su tutor sin cambios', async () => {
+    const { cliente, operaciones } = crearClienteSimulado();
+    const pacienteGuardado: Patient = { ...pacienteBase, id: PACIENTE_UUID };
+    const otroPaciente: Patient = {
+      ...pacienteBase,
+      id: '77777777-7777-4777-8777-777777777777',
+      name: 'Muna'
+    };
+
+    // Primer guardado de ambos (siembra las firmas, como la lectura inicial).
+    await updatePatientInSupabase(pacienteGuardado, cliente);
+    await updatePatientInSupabase(otroPaciente, cliente);
+    operaciones.length = 0;
+
+    // App.tsx recorre TODOS los pacientes al editar uno: solo el
+    // cambiado debe escribir, y el tutor sin cambios tampoco.
+    const editado = { ...pacienteGuardado, weightKg: 31 };
+    await updatePatientInSupabase(editado, cliente);
+    await updatePatientInSupabase(otroPaciente, cliente);
+    await updatePatientInSupabase(editado, cliente);
+
+    expect(operaciones).toHaveLength(1);
+    expect(operaciones[0].tabla).toBe('salud_animal_pacientes');
+    expect(operaciones[0].accion).toBe('update');
+    expect(operaciones[0].filtros).toEqual([['id', PACIENTE_UUID]]);
+    expect(operaciones[0].payload.peso_kg).toBe(31);
+  });
+});

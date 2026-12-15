@@ -13,7 +13,8 @@ import {
   prepareConsultationPrescriptionText,
   toggleAlertItem,
   formatPatientOptionLabel,
-  getRecentOrFilteredPatients
+  getRecentOrFilteredPatients,
+  validarAltaPaciente
 } from './patientService';
 
 const mockPatients: Patient[] = [
@@ -77,7 +78,7 @@ describe('patientService', () => {
     expect(result[0].alerts).toContain('Alérgico a Penicilina');
   });
 
-  it('createNewPatientRecord should set safe default fallback values', () => {
+  it('createNewPatientRecord no inventa teléfono ni peso si no se capturaron', () => {
     const newPat = createNewPatientRecord({
       name: 'Max',
       species: 'Canino',
@@ -89,7 +90,69 @@ describe('patientService', () => {
 
     expect(newPat.id).toBeDefined();
     expect(newPat.name).toBe('Max');
-    expect(newPat.ownerPhone).toBe('+52 55 0000 0000');
+    expect(newPat.ownerPhone).toBe('');
+    expect(newPat.weightKg).toBe(0);
+    expect(newPat.weightHistory).toEqual([]);
+  });
+
+  it('createNewPatientRecord reutiliza el uuid del tutor existente sin crear otro', () => {
+    const tutorUuid = '11111111-1111-4111-8111-111111111111';
+    const newPat = createNewPatientRecord({
+      name: 'Max',
+      species: 'Canino',
+      breed: '',
+      sex: 'Macho',
+      birthDate: '2021-01-01',
+      ownerName: 'Ana Gomez',
+      ownerId: tutorUuid
+    });
+
+    expect(newPat.ownerId).toBe(tutorUuid);
+  });
+
+  describe('validarAltaPaciente (sin datos ficticios)', () => {
+    const altaValida = {
+      name: 'Max',
+      birthDate: '2021-01-01',
+      tutorMode: 'new' as const,
+      ownerName: 'Ana Gomez'
+    };
+
+    it('acepta un alta con tutor nuevo explícito y fecha real', () => {
+      expect(validarAltaPaciente(altaValida)).toBeNull();
+    });
+
+    it('rechaza el alta sin tutor (ni existente elegido ni nuevo capturado)', () => {
+      expect(validarAltaPaciente({ ...altaValida, ownerName: '' })).toContain('tutor es obligatorio');
+      expect(
+        validarAltaPaciente({ name: 'Max', birthDate: '2021-01-01', tutorMode: 'existing' })
+      ).toContain('Selecciona un tutor existente');
+    });
+
+    it('acepta tutor existente elegido por su uuid', () => {
+      expect(
+        validarAltaPaciente({
+          name: 'Max',
+          birthDate: '2021-01-01',
+          tutorMode: 'existing',
+          ownerId: '11111111-1111-4111-8111-111111111111',
+          ownerName: 'Ana Gomez'
+        })
+      ).toBeNull();
+    });
+
+    it('rechaza fecha vacía, inválida o futura (sin fecha por defecto)', () => {
+      expect(validarAltaPaciente({ ...altaValida, birthDate: '' })).toContain('fecha de nacimiento real');
+      expect(validarAltaPaciente({ ...altaValida, birthDate: '2021-02-30' })).toContain('no es válida');
+      expect(validarAltaPaciente({ ...altaValida, birthDate: '2999-01-01' })).toContain('futura');
+    });
+
+    it('rechaza peso en cero y teléfono de ejemplo, acepta dejarlos vacíos', () => {
+      expect(validarAltaPaciente({ ...altaValida, weightKg: 0 })).toContain('peso inicial');
+      expect(validarAltaPaciente({ ...altaValida, ownerPhone: '+52 55 0000 0000' })).toContain('teléfono real');
+      expect(validarAltaPaciente({ ...altaValida, ownerPhone: '' })).toBeNull();
+      expect(validarAltaPaciente({ ...altaValida, weightKg: 4.5, ownerPhone: '55 1234 5678' })).toBeNull();
+    });
   });
 
   it('formatAttachmentFileList should process File objects or names into clean attachment strings', () => {

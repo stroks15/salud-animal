@@ -9,7 +9,7 @@
 //   (snapshot) y al trabajador solo se le muestra "Registro cerrado".
 // ============================================================================
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   caracteresRestantesMotivo,
   MENSAJE_BORRAR_Y_CERRAR,
@@ -23,11 +23,13 @@ interface CancelarConMotivoModalProps {
   /** Descripción de lo que se va a cancelar/cerrar (cuenta, consulta...). */
   descripcion: string;
   onClose: () => void;
-  /** Se llama al aceptar con el motivo válido. */
-  onAceptar: (motivo: string) => void;
+  /** Se llama al aceptar con el motivo válido. Puede ser asíncrono:
+   *  el modal espera a que la cancelación se escriba (RPC) antes de
+   *  darla por hecha. */
+  onAceptar: (motivo: string) => void | Promise<void>;
   /** Se llama al pulsar "Borrar y cerrar". El padre guarda el snapshot
-   *  y muestra el mensaje neutro. */
-  onBorrarYCerrar: () => void;
+   *  por RPC y el modal muestra el mensaje neutro al terminar. */
+  onBorrarYCerrar: () => void | Promise<void>;
   textoAceptar?: string;
 }
 
@@ -42,15 +44,46 @@ export const CancelarConMotivoModal: React.FC<CancelarConMotivoModalProps> = ({
 }) => {
   const [motivo, setMotivo] = useState('');
   const [borrado, setBorrado] = useState(false);
+  const [procesando, setProcesando] = useState(false);
+
+  // Cada apertura empieza limpia: el motivo anterior no se reutiliza.
+  useEffect(() => {
+    if (isOpen) {
+      setMotivo('');
+      setBorrado(false);
+      setProcesando(false);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const valido = motivoValido(motivo);
   const restantes = caracteresRestantesMotivo(motivo);
 
-  const handleBorrarYCerrar = () => {
-    onBorrarYCerrar();
-    setBorrado(true);
+  const handleBorrarYCerrar = async () => {
+    if (procesando) return;
+    setProcesando(true);
+    try {
+      await onBorrarYCerrar();
+      setBorrado(true);
+    } catch {
+      // El padre ya avisó el error; el modal se queda abierto y no se
+      // afirma que el registro se cerró en la base.
+    } finally {
+      setProcesando(false);
+    }
+  };
+
+  const handleAceptar = async () => {
+    if (procesando || !valido) return;
+    setProcesando(true);
+    try {
+      await onAceptar(motivo.trim());
+    } catch {
+      // El padre ya avisó el error; el modal se queda abierto.
+    } finally {
+      setProcesando(false);
+    }
   };
 
   const handleCerrarBorrado = () => {
@@ -114,20 +147,22 @@ export const CancelarConMotivoModal: React.FC<CancelarConMotivoModalProps> = ({
         {valido && (
           <button
             type="button"
-            onClick={() => onAceptar(motivo.trim())}
-            className="w-full py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs cursor-pointer"
+            disabled={procesando}
+            onClick={() => void handleAceptar()}
+            className="w-full py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 text-white font-bold text-xs cursor-pointer"
           >
-            {textoAceptar}
+            {procesando ? 'Guardando…' : textoAceptar}
           </button>
         )}
 
         <button
           type="button"
-          onClick={handleBorrarYCerrar}
-          className="w-full py-4 rounded-xl bg-red-700 hover:bg-red-800 text-white font-bold text-base shadow-md cursor-pointer flex items-center justify-center gap-2"
+          disabled={procesando}
+          onClick={() => void handleBorrarYCerrar()}
+          className="w-full py-4 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white font-bold text-base shadow-md cursor-pointer flex items-center justify-center gap-2"
         >
           <span className="material-symbols-outlined text-[22px]">delete_forever</span>
-          Borrar y cerrar
+          {procesando ? 'Guardando…' : 'Borrar y cerrar'}
         </button>
         <p className="text-[11px] text-slate-400 text-center">
           Si elige "Borrar y cerrar", el registro se cierra sin cobro.

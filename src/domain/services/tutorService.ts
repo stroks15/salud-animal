@@ -1,12 +1,17 @@
 import { Patient, Species, Sex, MedicalAppointment, GroomingAppointment } from '../types';
 
 export interface TutorSummary {
+  /** uuid real del tutor en salud_animal_tutores, si alguna mascota ya lo trae. */
+  ownerId?: string;
   ownerName: string;
   ownerPhone: string;
   address?: string;
   email?: string;
   pets: Patient[];
 }
+
+const UUID_TUTOR_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function getUniqueTutores(patients: Patient[]): TutorSummary[] {
   const tutorMap = new Map<string, TutorSummary>();
@@ -15,6 +20,7 @@ export function getUniqueTutores(patients: Patient[]): TutorSummary[] {
     const key = p.ownerName.trim().toLowerCase();
     if (!tutorMap.has(key)) {
       tutorMap.set(key, {
+        ownerId: UUID_TUTOR_RE.test(p.ownerId || '') ? p.ownerId : undefined,
         ownerName: p.ownerName,
         ownerPhone: p.ownerPhone || 'Sin teléfono',
         address: p.address,
@@ -24,6 +30,12 @@ export function getUniqueTutores(patients: Patient[]): TutorSummary[] {
       const tutor = tutorMap.get(key)!;
       tutor.pets.push(p);
       if (!tutor.address && p.address) tutor.address = p.address;
+      if (!tutor.ownerId && UUID_TUTOR_RE.test(p.ownerId || '')) {
+        tutor.ownerId = p.ownerId;
+      }
+      if ((!tutor.ownerPhone || tutor.ownerPhone === 'Sin teléfono') && p.ownerPhone) {
+        tutor.ownerPhone = p.ownerPhone;
+      }
     }
   });
 
@@ -37,13 +49,23 @@ export function updateTutorAndPetInfo(
     newOwnerName: string;
     newOwnerPhone: string;
     newAddress?: string;
+    /**
+     * uuid del tutor editado: si viene, solo se tocan las mascotas de
+     * ESE tutor (por ownerId), aunque otro tutor se llame igual. Sin
+     * uuid se conserva el emparejamiento histórico por nombre.
+     */
+    ownerId?: string;
     petUpdates?: Record<string, { name?: string; species?: Species; breed?: string; sex?: Sex; birthDate?: string; weightKg?: number }>;
   }
 ): Patient[] {
   const keyToMatch = originalOwnerName.trim().toLowerCase();
+  const ownerIdToMatch = updates.ownerId?.trim() || '';
 
   return patients.map(p => {
-    if (p.ownerName.trim().toLowerCase() === keyToMatch) {
+    const esDelTutor = ownerIdToMatch
+      ? p.ownerId === ownerIdToMatch
+      : p.ownerName.trim().toLowerCase() === keyToMatch;
+    if (esDelTutor) {
       const petUpdate = updates.petUpdates?.[p.id];
       return {
         ...p,
@@ -88,9 +110,11 @@ export function createPetForTutor(
     address: ownerInfo.address,
     name: petData.name.trim(),
     species: petData.species || 'Canino',
-    breed: (petData.breed || '').trim() || 'Mestizo',
+    // Sin raza ni fecha inventadas: si no se capturaron quedan vacías
+    // y la base las guarda como null.
+    breed: (petData.breed || '').trim(),
     sex: petData.sex || 'Macho',
-    birthDate: petData.birthDate || new Date().toISOString().substring(0, 10),
+    birthDate: petData.birthDate?.trim() || '',
     status: 'active',
     weightKg: Number(petData.weightKg || 0),
     alerts: [],

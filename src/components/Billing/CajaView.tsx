@@ -3,65 +3,93 @@
 // Adaptación React del módulo vanilla pos.js del Prompt Maestro.
 //
 // QUÉ HACE:
-// - Apertura de turno con fondo inicial (una sola caja física: solo un
-//   turno abierto en toda la clínica).
-// - Cuentas (tickets) ligadas a paciente, con cargos automáticos y
-//   manuales, pagos mixtos y parciales, descuentos/cortesías con motivo.
-// - Cierre ciego: primero se captura lo contado y DESPUÉS se muestra lo
-//   esperado y la diferencia.
-// - Retiros y cambio de turno con doble confirmación.
-// - Cancelación con motivo (> 15 caracteres) y botón "Borrar y cerrar"
-//   que NUNCA borra (guarda el snapshot; mensaje neutro).
+// - Al abrir carga de Supabase el turno abierto, las cuentas abiertas
+//   de sesiones anteriores (con cargos/pagos/descuentos/reversas), los
+//   pagos y retiros del turno y el cambio de turno pendiente.
+// - Apertura de turno con fondo inicial (una sola caja física).
+// - Cuentas ligadas a paciente, cargos, pagos mixtos/parciales,
+//   descuentos/cortesías con motivo y reversa de cargos con motivo.
+// - Cierre ciego: primero lo contado, después lo esperado
+//   (fondo + efectivo − retiros) con desglose terminal/transferencia.
+// - Retiros y cambio de turno con doble confirmación verificada: quien
+//   confirma se elige de los usuarios existentes y escribe SU
+//   contraseña (se verifica contra el almacén local de usuarios, sin
+//   cambiar la sesión). Nada de texto libre.
+// - Cancelación con motivo (> 15 caracteres) y "Borrar y cerrar" que
+//   NUNCA borra (snapshot por RPC; mensaje neutro).
 //
-// PERSISTENCIA: cada movimiento intenta guardarse en Supabase (tablas
-// salud_animal_pos_* de la migración 0005) y sigue en modo local si la
-// base no está configurada o la migración no está aplicada; en ese caso
-// se muestra un aviso visible. Las reglas de negocio viven en
-// posService.ts (puro) y en las RPC/triggers del servidor.
+// PERSISTENCIA: toda escritura va por RPC SECURITY DEFINER
+// (posSupabase.ts); la RLS de la migración 0005 rechaza INSERT/UPDATE
+// directos. Sin sesión de Supabase Auth se trabaja en modo local con
+// aviso visible, y ningún mensaje afirma que algo se guardó en la
+// base si la RPC no lo confirmó.
 // ============================================================================
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Patient, Product, ServiceCatalogItem } from '../../domain/types';
 import { loadSavedUserSession } from '../../domain/services/authService';
+import {
+  authenticateLocalUser,
+  hasLocalUsersStore,
+  listLocalUsers,
+  type LocalUser
+} from '../../domain/services/userManagementService';
 import { isSupabaseConfigured } from '../../domain/supabaseClient';
+import { avisar } from '../../domain/services/avisos';
 import {
   abrirTurnoCaja,
   agregarCargoACuenta,
   aplicarDescuentoEnCuenta,
   AVISO_POS_SIN_SUPABASE,
+  calcularEsperadoCorteCiego,
   calcularTotalesCuenta,
   cancelarCuentaConMotivo,
   cargoAutomaticoConsulta,
+  cargoEstaReversado,
   cerrarTurnoCiego,
   crearCuentaPos,
   crearRegistroBorrado,
+  crearReversaDeCargo,
   generarIdPos,
+  motivoValido,
   registrarPagoEnCuenta,
   solicitarCambioTurno,
+  validarResolucionCambioTurno,
   validarRetiroDobleConfirmacion
 } from '../../domain/services/posService';
 import {
+  cancelarCuentaPos,
+  cerrarTurnoCiegoPos,
   esUuidValido,
+  haySesionAuthPos,
   insertarCargoPos,
-  insertarCorteCajaPos,
   insertarCuentaPos,
   insertarDescuentoPos,
   insertarPagoPos,
   insertarRegistroBorradoPos,
   insertarRetiroPos,
   insertarTurnoCajaPos,
-  cerrarTurnoCajaPos,
-  obtenerTurnoAbiertoPos
+  obtenerCambioTurnoPendientePos,
+  obtenerCuentasAbiertasPos,
+  obtenerPagosTurnoPos,
+  obtenerRetirosTurnoPos,
+  obtenerTurnoAbiertoPos,
+  resolverCambioTurnoPos,
+  reversarCargoPos,
+  solicitarCambioTurnoPos,
+  type PosSyncResult
 } from '../../domain/services/posSupabase';
 import {
   POS_METODO_PAGO_LABELS,
+  type PosCambioTurno,
   type PosCuenta,
   type PosMetodoPago,
+  type PosPago,
+  type PosRetiro,
   type PosTurnoCaja
 } from '../../domain/posTypes';
 import { formatMXN } from '../../config/clinic';
 import { CancelarConMotivoModal } from './CancelarConMotivoModal';
-import { AppNotificationModal } from '../Common/AppNotificationModal';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 
 interface CajaViewProps {
@@ -79,6 +107,18 @@ interface ConceptoLocal {
   conceptoId?: string;
 }
 
+/** ¿El resultado es "modo local" (sin sesión/configuración) y no un
+ *  rechazo real de la base? En modo local el movimiento sí queda en
+ *  esta sesión; ante un rechazo real no se debe afirmar que se hizo. */
+function esModoLocal(res: PosSyncResult): boolean {
+  return Boolean(
+    res.error &&
+      (res.error.startsWith('Modo local') ||
+        res.error.includes('no está configurado') ||
+        res.error.includes('todavía no existe en la base'))
+  );
+}
+
 export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, products }) => {
   const sesion = loadSavedUserSession();
   // En la base, trabajador/creado_por guardan el usuario/correo del
@@ -89,26 +129,21 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
   const rolActual = sesion?.role || 'Recepcion';
 
   // Qué quedó realmente en Supabase: si una cuenta o el turno quedaron
-  // en modo local, sus cargos/pagos/cortes no se intentan escribir
-  // (la FK apuntaría a una fila que no existe en la base).
+  // en modo local, sus movimientos no se intentan escribir (la FK
+  // apuntaría a una fila que no existe en la base).
   const cuentasSincronizadasRef = useRef<Set<string>>(new Set());
-  // Sincronización en curso por cuenta: un cargo/pago capturado justo
-  // después de abrir la cuenta espera a que la cuenta quede en la base
-  // en vez de perderse por llegar antes que el insert.
   const sincronizacionCuentaRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const [turnoSincronizado, setTurnoSincronizado] = useState(false);
 
   const [turno, setTurno] = useState<PosTurnoCaja | null>(null);
   const [cuentas, setCuentas] = useState<PosCuenta[]>([]);
   const [cuentaSeleccionadaId, setCuentaSeleccionadaId] = useState<string | null>(null);
+  const [pagosTurnoBase, setPagosTurnoBase] = useState<PosPago[]>([]);
+  const [retirosTurno, setRetirosTurno] = useState<PosRetiro[]>([]);
   const [avisoSync, setAvisoSync] = useState<string | null>(
     !isSupabaseConfigured ? AVISO_POS_SIN_SUPABASE : null
   );
-  const [notif, setNotif] = useState<{ isOpen: boolean; message: string; type: 'success' | 'warning' | 'error' }>({
-    isOpen: false,
-    message: '',
-    type: 'success'
-  });
+  const [cargandoCaja, setCargandoCaja] = useState(true);
 
   // Apertura de turno
   const [fondoInicial, setFondoInicial] = useState('0');
@@ -121,6 +156,10 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
   const [conceptoElegidoId, setConceptoElegidoId] = useState('');
   const [cargoDescripcion, setCargoDescripcion] = useState('');
   const [cargoPrecio, setCargoPrecio] = useState('0');
+
+  // Reversa de cargo
+  const [cargoAReversarId, setCargoAReversarId] = useState<string | null>(null);
+  const [reversaMotivo, setReversaMotivo] = useState('');
 
   // Registrar pago
   const [pagoMetodo, setPagoMetodo] = useState<PosMetodoPago>('efectivo');
@@ -137,25 +176,32 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
   const [corteContado, setCorteContado] = useState('');
   const [corteRevelado, setCorteRevelado] = useState(false);
 
-  // Retiro con doble confirmación
+  // Confirmantes verificados (usuarios locales existentes). Si no hay
+  // almacén local, no hay forma de verificar credenciales en main: la
+  // verificación contra Supabase Auth de otro usuario depende de la
+  // Edge Function gestionar-usuarios del PR #7 (aún no en main), así
+  // que retiro/cambio quedan bloqueados con aviso honesto.
+  const [usuariosConfirmantes, setUsuariosConfirmantes] = useState<LocalUser[]>([]);
+  const hayAlmacenLocal = hasLocalUsersStore();
+
+  // Retiro con doble confirmación verificada
   const [retiroMonto, setRetiroMonto] = useState('');
   const [retiroMotivo, setRetiroMotivo] = useState('');
-  const [retiroConfirmadoPor, setRetiroConfirmadoPor] = useState('');
+  const [retiroConfirmante, setRetiroConfirmante] = useState('');
+  const [retiroPassword, setRetiroPassword] = useState('');
 
   // Cambio de turno
-  const [cambioPendiente, setCambioPendiente] = useState<{ id: string; solicitadoPor: string } | null>(null);
+  const [cambioPendiente, setCambioPendiente] = useState<PosCambioTurno | null>(null);
+  const [cambioConfirmante, setCambioConfirmante] = useState('');
+  const [cambioPassword, setCambioPassword] = useState('');
+  const [cambioMotivoRechazo, setCambioMotivoRechazo] = useState('');
 
   // Cancelación
   const [cuentaACancelar, setCuentaACancelar] = useState<PosCuenta | null>(null);
 
-  // Conceptos POS construidos desde los catálogos React que ya existen.
-  // Los precios vienen del catálogo; el admin los cambia en Inventario.
-  // OJO con los ids: s.id/p.id son el uuid real del servicio/producto
-  // cuando vienen de Supabase, pero concepto_id es FK a
-  // salud_animal_pos_conceptos, donde la semilla de la migración 0005
-  // creó cada concepto como 'pos-concepto-<uuid>'. Mandar el uuid
-  // crudo (o un id local tipo 'srv-1') rompería la FK, así que el
-  // conceptoId se traduce aquí y queda undefined en modo local.
+  // Conceptos POS desde los catálogos React. concepto_id es FK a
+  // salud_animal_pos_conceptos, donde la semilla creó cada concepto
+  // como 'pos-concepto-<uuid>'; un id local queda undefined.
   const conceptos: ConceptoLocal[] = useMemo(() => {
     const lista: ConceptoLocal[] = servicesCatalog
       .filter((s) => s.isActive !== false)
@@ -192,53 +238,191 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
   }, [conceptoElegido]);
 
   useEffect(() => {
-    void obtenerTurnoAbiertoPos().then((t) => {
-      if (t) {
-        setTurno(t);
-        setTurnoSincronizado(true);
-      }
-    }).catch(() => {});
+    if (!hayAlmacenLocal) return;
+    void listLocalUsers()
+      .then((usuarios) => {
+        const actual = usuarioActual.trim().toLowerCase();
+        setUsuariosConfirmantes(
+          usuarios.filter(
+            (u) =>
+              u.isActive &&
+              u.username.trim().toLowerCase() !== actual &&
+              u.email.trim().toLowerCase() !== actual
+          )
+        );
+      })
+      .catch(() => setUsuariosConfirmantes([]));
+    // usuarioActual viene de la sesión guardada; no cambia en la vista.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hayAlmacenLocal]);
+
+  /**
+   * Carga la caja desde Supabase: turno abierto, cuentas abiertas de
+   * sesiones anteriores, pagos/retiros del turno y cambio pendiente.
+   * Las cuentas locales que no están en la base se conservan.
+   */
+  const cargarCaja = useCallback(async () => {
+    const [turnoBase, cuentasBase, cambioBase, conSesion] = await Promise.all([
+      obtenerTurnoAbiertoPos(),
+      obtenerCuentasAbiertasPos(),
+      obtenerCambioTurnoPendientePos(),
+      haySesionAuthPos()
+    ]);
+    if (turnoBase) {
+      setTurno(turnoBase);
+      setTurnoSincronizado(true);
+      const [pagos, retiros] = await Promise.all([
+        obtenerPagosTurnoPos(turnoBase.id),
+        obtenerRetirosTurnoPos(turnoBase.id)
+      ]);
+      setPagosTurnoBase(pagos);
+      setRetirosTurno(retiros);
+    }
+    if (cuentasBase.length > 0) {
+      cuentasBase.forEach((c) => cuentasSincronizadasRef.current.add(c.id));
+      setCuentas((prev) => {
+        const idsBase = new Set(cuentasBase.map((c) => c.id));
+        const soloLocales = prev.filter((c) => !idsBase.has(c.id));
+        return [...cuentasBase, ...soloLocales];
+      });
+      setCuentaSeleccionadaId((prev) => prev || cuentasBase[0].id);
+    }
+    if (cambioBase) setCambioPendiente(cambioBase);
+    if (isSupabaseConfigured && !conSesion) {
+      setAvisoSync(
+        'Modo local: no hay sesión de Supabase Auth, así que la caja no carga ni guarda en la base de datos; los movimientos quedan solo en esta sesión.'
+      );
+    }
+    return { turnoBase, cuentasBase, cambioBase };
   }, []);
 
+  useEffect(() => {
+    void cargarCaja()
+      .catch(() => {})
+      .finally(() => setCargandoCaja(false));
+  }, [cargarCaja]);
+
   const cuentaSeleccionada = cuentas.find((c) => c.id === cuentaSeleccionadaId) || null;
-  const pagosDelTurno = cuentas.flatMap((c) => c.pagos).filter((p) => p.turnoCajaId === turno?.id);
+  const pagosDelTurno = useMemo(() => {
+    const porId = new Map<string, PosPago>();
+    pagosTurnoBase.forEach((p) => porId.set(p.id, p));
+    cuentas
+      .flatMap((c) => c.pagos)
+      .filter((p) => p.turnoCajaId === turno?.id)
+      .forEach((p) => porId.set(p.id, p));
+    return [...porId.values()];
+  }, [pagosTurnoBase, cuentas, turno?.id]);
 
-  const mostrarError = (message: string) =>
-    setNotif({ isOpen: true, message, type: 'warning' });
-  const mostrarExito = (message: string) =>
-    setNotif({ isOpen: true, message, type: 'success' });
-
-  // Registra un fallo de sincronización sin bloquear el trabajo local.
-  const registrarFalloSync = (res: { success: boolean; error?: string }) => {
+  const registrarFalloSync = (res: PosSyncResult) => {
     if (!res.success && res.error) {
       setAvisoSync(`No se pudo guardar en Supabase (${res.error}). El movimiento quedó solo en esta sesión.`);
     }
   };
 
-  const handleAbrirTurno = () => {
+  /** Avisa según el resultado REAL: éxito solo si la base confirmó. */
+  const avisarResultado = (res: PosSyncResult, mensajeExito: string, mensajeLocal: string) => {
+    if (res.success) {
+      avisar.exito(mensajeExito);
+    } else if (esModoLocal(res)) {
+      registrarFalloSync(res);
+      avisar.info(mensajeLocal);
+    } else {
+      registrarFalloSync(res);
+      avisar.error(`No se guardó en la base de datos: ${res.error || 'error desconocido'}`);
+    }
+  };
+
+  const actualizarCuenta = (actualizada: PosCuenta) => {
+    setCuentas((prev) => prev.map((c) => (c.id === actualizada.id ? actualizada : c)));
+  };
+
+  /** ¿La cuenta ya quedó en la base? Espera su sincronización si sigue en curso. */
+  const cuentaEnBase = async (cuentaId: string): Promise<boolean> => {
+    if (cuentasSincronizadasRef.current.has(cuentaId)) return true;
+    const pendiente = sincronizacionCuentaRef.current.get(cuentaId);
+    return pendiente ? pendiente : false;
+  };
+
+  const sincronizarSiCuentaEnBase = async (
+    cuentaId: string,
+    escribir: () => Promise<PosSyncResult>
+  ): Promise<PosSyncResult> => {
+    if (!(await cuentaEnBase(cuentaId))) {
+      const res: PosSyncResult = {
+        success: false,
+        error: 'Modo local: la cuenta no quedó en Supabase, así que este movimiento tampoco se escribió en la base de datos.'
+      };
+      registrarFalloSync(res);
+      return res;
+    }
+    const res = await escribir();
+    registrarFalloSync(res);
+    return res;
+  };
+
+  /**
+   * Verifica las credenciales de quien confirma (retiro o cambio de
+   * turno) contra el almacén local de usuarios. authenticateLocalUser
+   * solo compara el hash: NO inicia sesión ni cambia la sesión actual
+   * (a diferencia de authenticateUser, que sí entraría a Supabase Auth
+   * como el confirmante). Devuelve su usuario o lanza con el motivo.
+   */
+  const verificarConfirmante = async (
+    username: string,
+    password: string
+  ): Promise<string> => {
+    if (!hayAlmacenLocal) {
+      throw new Error(
+        'No hay almacén local de usuarios para verificar al confirmante. La verificación con Supabase Auth depende de la Edge Function gestionar-usuarios (PR #7, aún no en main).'
+      );
+    }
+    if (!username) throw new Error('Seleccione quién confirma.');
+    if (!password) throw new Error('Quien confirma debe escribir su contraseña.');
+    const usuario = await authenticateLocalUser(username, password);
+    if (!usuario) {
+      throw new Error('La contraseña de quien confirma no coincide; no se registró nada.');
+    }
+    if (usuario.username.trim().toLowerCase() === usuarioActual.trim().toLowerCase()) {
+      throw new Error('Debe confirmar un usuario distinto de quien está operando la caja.');
+    }
+    return usuario.username;
+  };
+
+  const handleAbrirTurno = async () => {
     try {
       const nuevo = abrirTurnoCaja({
         usuario: usuarioActual,
         nombreTurno: nombreTurno.trim() || 'Turno',
         fondoInicial: Math.max(0, Number(fondoInicial) || 0),
-        turnoAbiertoExistente: turno
+        turnoAbiertoExistente: turno && turno.estado === 'abierto' ? turno : null
       });
-      setTurno(nuevo);
-      setTurnoSincronizado(false);
-      void insertarTurnoCajaPos(nuevo).then((res) => {
-        if (res.success) setTurnoSincronizado(true);
+      const res = await insertarTurnoCajaPos(nuevo);
+      if (res.success) {
+        setTurno(nuevo);
+        setTurnoSincronizado(true);
+        setPagosTurnoBase([]);
+        setRetirosTurno([]);
+        avisar.exito(`Turno abierto y guardado en la base de datos, con fondo inicial de ${formatMXN(nuevo.fondoInicial)}.`);
+      } else if (esModoLocal(res)) {
+        setTurno(nuevo);
+        setTurnoSincronizado(false);
         registrarFalloSync(res);
-      });
-      mostrarExito(`Turno abierto con fondo inicial de ${formatMXN(nuevo.fondoInicial)}.`);
+        avisar.info(`Turno abierto solo en esta sesión (modo local), con fondo inicial de ${formatMXN(nuevo.fondoInicial)}.`);
+      } else {
+        // Rechazo real (p. ej. ya hay un turno abierto en la base):
+        // se recarga la caja para mostrar el turno que sí existe.
+        avisar.error(`No se abrió el turno: ${res.error}`);
+        await cargarCaja();
+      }
     } catch (err) {
-      mostrarError(err instanceof Error ? err.message : 'No se pudo abrir el turno.');
+      avisar.error(err instanceof Error ? err.message : 'No se pudo abrir el turno.');
     }
   };
 
   const handleCrearCuenta = () => {
     const paciente = patients.find((p) => p.id === nuevoPacienteId) || patients[0];
     if (!paciente) {
-      mostrarError('Seleccione un paciente para abrir la cuenta.');
+      avisar.error('Seleccione un paciente para abrir la cuenta.');
       return;
     }
     const base = crearCuentaPos({
@@ -263,46 +447,30 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
     setCuentaSeleccionadaId(cuenta.id);
     const sincronizacion = (async (): Promise<boolean> => {
       const resCuenta = await insertarCuentaPos(cuenta);
-      registrarFalloSync(resCuenta);
-      if (!resCuenta.success) return false;
+      if (!resCuenta.success) {
+        avisarResultado(
+          resCuenta,
+          '',
+          `Cuenta ${cuenta.folio} abierta solo en esta sesión (modo local).`
+        );
+        return false;
+      }
       cuentasSincronizadasRef.current.add(cuenta.id);
-      // El folio definitivo lo genera la base; se refleja en pantalla.
       if (resCuenta.folio && resCuenta.folio !== cuenta.folio) {
         setCuentas((prev) =>
           prev.map((c) => (c.id === cuenta.id ? { ...c, folio: resCuenta.folio as string } : c))
         );
       }
-      registrarFalloSync(await insertarCargoPos(cuenta.cargos[0]));
+      const resCargo = await insertarCargoPos(cuenta.cargos[0]);
+      avisarResultado(
+        resCargo,
+        `Cuenta ${resCuenta.folio || cuenta.folio} abierta y guardada en la base de datos.`,
+        `Cuenta ${cuenta.folio} abierta solo en esta sesión (modo local).`
+      );
       return true;
     })();
     sincronizacionCuentaRef.current.set(cuenta.id, sincronizacion);
     void sincronizacion;
-  };
-
-  // Escribe en Supabase solo si la cuenta quedó sincronizada (espera
-  // si su insert sigue en curso); en modo local deja el aviso y no
-  // intenta la escritura.
-  const sincronizarSiCuentaEnBase = (
-    cuentaId: string,
-    escribir: () => Promise<{ success: boolean; error?: string }>
-  ) => {
-    void (async () => {
-      const pendiente = sincronizacionCuentaRef.current.get(cuentaId);
-      const enBase =
-        cuentasSincronizadasRef.current.has(cuentaId) ||
-        (pendiente ? await pendiente : false);
-      if (!enBase) {
-        setAvisoSync(
-          'Modo local: la cuenta no quedó en Supabase, así que este movimiento tampoco se escribió en la base de datos.'
-        );
-        return;
-      }
-      registrarFalloSync(await escribir());
-    })();
-  };
-
-  const actualizarCuenta = (actualizada: PosCuenta) => {
-    setCuentas((prev) => prev.map((c) => (c.id === actualizada.id ? actualizada : c)));
   };
 
   const handleAgregarCargo = () => {
@@ -317,12 +485,50 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         creadoPor: usuarioActual
       });
       actualizarCuenta(cuenta);
-      sincronizarSiCuentaEnBase(cuenta.id, () => insertarCargoPos(cargo));
+      void sincronizarSiCuentaEnBase(cuenta.id, () => insertarCargoPos(cargo)).then((res) =>
+        avisarResultado(
+          res,
+          `Cargo "${cargo.descripcion}" guardado en la base de datos.`,
+          `Cargo "${cargo.descripcion}" registrado solo en esta sesión (modo local).`
+        )
+      );
       setCargoDescripcion('');
       setCargoPrecio('0');
       setConceptoElegidoId('');
     } catch (err) {
-      mostrarError(err instanceof Error ? err.message : 'No se pudo agregar el cargo.');
+      avisar.error(err instanceof Error ? err.message : 'No se pudo agregar el cargo.');
+    }
+  };
+
+  const handleReversarCargo = () => {
+    if (!cuentaSeleccionada || !cargoAReversarId) return;
+    try {
+      const { cuenta, movimiento } = crearReversaDeCargo(
+        cuentaSeleccionada,
+        cargoAReversarId,
+        reversaMotivo,
+        usuarioActual
+      );
+      actualizarCuenta(cuenta);
+      void sincronizarSiCuentaEnBase(cuenta.id, () =>
+        reversarCargoPos({
+          movimientoId: movimiento.id,
+          cuentaId: cuenta.id,
+          cargoId: cargoAReversarId,
+          motivo: reversaMotivo.trim(),
+          creadoPor: usuarioActual
+        })
+      ).then((res) =>
+        avisarResultado(
+          res,
+          'Reversa guardada en la base de datos; el cargo original quedó intacto.',
+          'Reversa registrada solo en esta sesión: en la base requiere la RPC de la migración 0008 propuesta, aún sin aplicar.'
+        )
+      );
+      setCargoAReversarId(null);
+      setReversaMotivo('');
+    } catch (err) {
+      avisar.error(err instanceof Error ? err.message : 'No se pudo reversar el cargo.');
     }
   };
 
@@ -334,21 +540,28 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         monto: Number(pagoMonto) || 0,
         ultimos4: pagoUltimos4 || undefined,
         referencia: pagoReferencia || undefined,
-        // turno_caja_id es FK: si el turno quedó en modo local no se
-        // manda su id (la fila no existe en la base).
-        turnoCajaId: turnoSincronizado ? turno?.id : undefined,
+        turnoCajaId: turno?.id,
         creadoPor: usuarioActual
       });
       actualizarCuenta(cuenta);
-      sincronizarSiCuentaEnBase(cuenta.id, () => insertarPagoPos(pago));
+      void sincronizarSiCuentaEnBase(cuenta.id, () =>
+        // turno_caja_id es FK: si el turno quedó en modo local no se
+        // manda su id (la fila no existe en la base).
+        insertarPagoPos({ ...pago, turnoCajaId: turnoSincronizado ? pago.turnoCajaId : undefined })
+      ).then((res) =>
+        avisarResultado(
+          res,
+          cuenta.estado === 'cobrada'
+            ? `Pago guardado en la base de datos. Cuenta ${cuenta.folio} cobrada en su totalidad.`
+            : `Pago de ${formatMXN(pago.monto)} guardado en la base de datos.`,
+          `Pago de ${formatMXN(pago.monto)} registrado solo en esta sesión (modo local).`
+        )
+      );
       setPagoMonto('');
       setPagoUltimos4('');
       setPagoReferencia('');
-      if (cuenta.estado === 'cobrada') {
-        mostrarExito(`Cuenta ${cuenta.folio} cobrada en su totalidad.`);
-      }
     } catch (err) {
-      mostrarError(err instanceof Error ? err.message : 'No se pudo registrar el pago.');
+      avisar.error(err instanceof Error ? err.message : 'No se pudo registrar el pago.');
     }
   };
 
@@ -362,128 +575,271 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         aplicadoPor: usuarioActual
       });
       actualizarCuenta(cuenta);
-      sincronizarSiCuentaEnBase(cuenta.id, () => insertarDescuentoPos(descuento));
+      void sincronizarSiCuentaEnBase(cuenta.id, () => insertarDescuentoPos(descuento)).then((res) =>
+        avisarResultado(
+          res,
+          `${descuento.tipo === 'cortesia' ? 'Cortesía' : 'Descuento'} guardado en la base de datos.`,
+          `${descuento.tipo === 'cortesia' ? 'Cortesía' : 'Descuento'} registrado solo en esta sesión (modo local).`
+        )
+      );
       setDescMonto('');
       setDescMotivo('');
     } catch (err) {
-      mostrarError(err instanceof Error ? err.message : 'No se pudo aplicar el descuento.');
+      avisar.error(err instanceof Error ? err.message : 'No se pudo aplicar el descuento.');
     }
   };
 
-  const handleAceptarCancelacion = (motivo: string) => {
+  const handleAceptarCancelacion = async (motivo: string) => {
     if (!cuentaACancelar) return;
-    try {
-      const cancelada = cancelarCuentaConMotivo(cuentaACancelar, motivo, usuarioActual);
+    const cancelada = cancelarCuentaConMotivo(cuentaACancelar, motivo, usuarioActual);
+    if (await cuentaEnBase(cuentaACancelar.id)) {
+      const res = await cancelarCuentaPos(cuentaACancelar.id, motivo, usuarioActual);
+      if (!res.success) {
+        registrarFalloSync(res);
+        avisar.error(`La cuenta NO se canceló en la base de datos: ${res.error}`);
+        throw new Error(res.error || 'No se pudo cancelar la cuenta.');
+      }
       actualizarCuenta(cancelada);
       setCuentaACancelar(null);
-      mostrarExito(`Cuenta ${cancelada.folio} cancelada con motivo registrado.`);
-    } catch (err) {
-      mostrarError(err instanceof Error ? err.message : 'No se pudo cancelar la cuenta.');
+      avisar.exito(`Cuenta ${cancelada.folio} cancelada y registrada en la base de datos con su motivo.`);
+      return;
     }
+    actualizarCuenta(cancelada);
+    setCuentaACancelar(null);
+    avisar.info(`Cuenta ${cancelada.folio} cancelada solo en esta sesión (modo local): no quedó registrada en la base de datos.`);
   };
 
-  const handleBorrarYCerrar = () => {
+  const handleBorrarYCerrar = async () => {
     if (!cuentaACancelar) return;
     const { registro, cuenta } = crearRegistroBorrado(
       cuentaACancelar,
       usuarioActual,
       typeof navigator !== 'undefined' ? navigator.userAgent : undefined
     );
+    if (await cuentaEnBase(cuentaACancelar.id)) {
+      const res = await insertarRegistroBorradoPos(registro);
+      if (!res.success) {
+        registrarFalloSync(res);
+        avisar.error(`No se guardó el registro de cierre en la base de datos: ${res.error}`);
+        throw new Error(res.error || 'No se pudo guardar el registro de cierre.');
+      }
+      actualizarCuenta(cuenta);
+      setCuentaACancelar(null);
+      // Sin mensaje de éxito: el modal muestra el neutro "Registro cerrado".
+      return;
+    }
     actualizarCuenta(cuenta);
-    sincronizarSiCuentaEnBase(cuenta.id, () => insertarRegistroBorradoPos(registro));
-    // El modal muestra el mensaje neutro ("Registro cerrado").
+    setCuentaACancelar(null);
+    avisar.info('Registro cerrado solo en esta sesión (modo local): el snapshot no quedó en la base de datos.');
   };
 
   const handleRevelarCorte = () => {
     if (corteContado.trim() === '' || Number(corteContado) < 0) {
-      mostrarError('Capture primero lo contado en efectivo.');
+      avisar.error('Capture primero lo contado en efectivo.');
       return;
     }
     setCorteRevelado(true);
   };
 
-  const handleConfirmarCierre = () => {
+  const handleConfirmarCierre = async () => {
     if (!turno) return;
     try {
       const { corte, turno: cerrado } = cerrarTurnoCiego({
         turno,
         contadoEfectivo: Number(corteContado) || 0,
         pagos: pagosDelTurno,
+        retiros: retirosTurno,
         cerradoPor: usuarioActual
       });
       if (turnoSincronizado) {
-        void insertarCorteCajaPos(corte).then(registrarFalloSync);
-        void cerrarTurnoCajaPos(turno.id).then(registrarFalloSync);
-      } else {
-        setAvisoSync(
-          'Modo local: el turno no quedó en Supabase, así que el corte tampoco se escribió en la base de datos.'
-        );
+        const res = await cerrarTurnoCiegoPos(corte);
+        if (!res.success) {
+          registrarFalloSync(res);
+          avisar.error(`El turno NO se cerró en la base de datos: ${res.error}`);
+          return;
+        }
+        setTurnoSincronizado(false);
+        setTurno(cerrado);
+        setCorteRevelado(false);
+        setCorteContado('');
+        if (res.corte && res.corte.diferencia !== corte.diferencia) {
+          // La RPC de la 0005 aún no suma fondo ni resta retiros.
+          avisar.info(
+            `Turno cerrado en la base de datos. Ojo: el corte guardado marca diferencia de ${formatMXN(res.corte.diferencia)} y el cálculo con fondo y retiros da ${formatMXN(corte.diferencia)}; coinciden cuando se aplique la migración 0008 propuesta.`
+          );
+        } else {
+          avisar.exito(
+            corte.diferencia === 0
+              ? 'Turno cerrado en la base de datos sin diferencias.'
+              : `Turno cerrado en la base de datos con diferencia de ${formatMXN(corte.diferencia)} (${corte.diferencia > 0 ? 'sobrante' : 'faltante'}).`
+          );
+        }
+        return;
       }
-      setTurnoSincronizado(false);
       setTurno(cerrado);
       setCorteRevelado(false);
       setCorteContado('');
-      const diferencia = corte.diferencia;
-      mostrarExito(
-        diferencia === 0
-          ? 'Turno cerrado sin diferencias.'
-          : `Turno cerrado con diferencia de ${formatMXN(diferencia)} (${diferencia > 0 ? 'sobrante' : 'faltante'}).`
+      avisar.info(
+        `Turno cerrado solo en esta sesión (modo local) con diferencia de ${formatMXN(corte.diferencia)}; el corte no quedó en la base de datos.`
       );
     } catch (err) {
-      mostrarError(err instanceof Error ? err.message : 'No se pudo cerrar el turno.');
+      avisar.error(err instanceof Error ? err.message : 'No se pudo cerrar el turno.');
     }
   };
 
-  const handleRetiro = () => {
+  const handleRetiro = async () => {
     if (!turno) return;
     try {
+      const confirmadoPor = await verificarConfirmante(retiroConfirmante, retiroPassword);
       validarRetiroDobleConfirmacion(
         usuarioActual,
-        retiroConfirmadoPor.trim(),
+        confirmadoPor,
         retiroMotivo,
         Number(retiroMonto) || 0
       );
-      const retiro = {
+      const retiro: PosRetiro = {
         id: generarIdPos('pos-retiro'),
         turnoCajaId: turno.id,
         monto: Number(retiroMonto),
         motivo: retiroMotivo.trim(),
         retiradoPor: usuarioActual,
-        confirmadoPor: retiroConfirmadoPor.trim(),
+        confirmadoPor,
         confirmadoEn: new Date().toISOString()
       };
       if (turnoSincronizado) {
-        void insertarRetiroPos(retiro).then(registrarFalloSync);
+        const res = await insertarRetiroPos(retiro);
+        if (!res.success) {
+          registrarFalloSync(res);
+          avisar.error(`El retiro NO se registró en la base de datos: ${res.error}`);
+          return;
+        }
+        setRetirosTurno((prev) => [...prev, retiro]);
+        avisar.exito(`Retiro de ${formatMXN(retiro.monto)} guardado en la base de datos (confirmado por ${confirmadoPor}).`);
       } else {
-        setAvisoSync(
-          'Modo local: el turno no quedó en Supabase, así que el retiro tampoco se escribió en la base de datos.'
-        );
+        setRetirosTurno((prev) => [...prev, retiro]);
+        avisar.info(`Retiro de ${formatMXN(retiro.monto)} registrado solo en esta sesión (modo local), confirmado por ${confirmadoPor}.`);
       }
       setRetiroMonto('');
       setRetiroMotivo('');
-      setRetiroConfirmadoPor('');
-      mostrarExito(`Retiro de ${formatMXN(retiro.monto)} registrado (confirmado por ${retiro.confirmadoPor}).`);
+      setRetiroConfirmante('');
+      setRetiroPassword('');
     } catch (err) {
-      mostrarError(err instanceof Error ? err.message : 'No se pudo registrar el retiro.');
+      avisar.error(err instanceof Error ? err.message : 'No se pudo registrar el retiro.');
     }
   };
 
-  const handleSolicitarCambioTurno = () => {
-    const cambio = solicitarCambioTurno(turno?.id, usuarioActual);
-    setCambioPendiente({ id: cambio.id, solicitadoPor: cambio.solicitadoPor });
+  const handleSolicitarCambioTurno = async () => {
+    if (!turno) return;
+    const cambio = solicitarCambioTurno(turno.id, usuarioActual);
+    const pendiente: PosCambioTurno = { ...cambio };
+    if (turnoSincronizado) {
+      const res = await solicitarCambioTurnoPos(cambio);
+      if (!res.success) {
+        registrarFalloSync(res);
+        avisar.error(`El cambio de turno NO se solicitó en la base de datos: ${res.error}`);
+        return;
+      }
+      setCambioPendiente(pendiente);
+      avisar.exito('Cambio de turno solicitado y guardado en la base de datos. Falta que otro usuario lo acepte con sus credenciales.');
+      return;
+    }
+    setCambioPendiente(pendiente);
+    avisar.info('Cambio de turno solicitado solo en esta sesión (modo local).');
+  };
+
+  const handleResolverCambioTurno = async (aceptado: boolean) => {
+    if (!cambioPendiente) return;
+    try {
+      const resueltoPor = await verificarConfirmante(cambioConfirmante, cambioPassword);
+      validarResolucionCambioTurno({
+        estado: cambioPendiente.estado,
+        solicitadoPor: cambioPendiente.solicitadoPor,
+        resueltoPor,
+        aceptado,
+        motivoRechazo: cambioMotivoRechazo
+      });
+      if (turnoSincronizado) {
+        const res = await resolverCambioTurnoPos({
+          id: cambioPendiente.id,
+          aceptado,
+          resueltoPor,
+          motivoRechazo: cambioMotivoRechazo.trim() || undefined
+        });
+        if (!res.success) {
+          registrarFalloSync(res);
+          avisar.error(`El cambio de turno NO se resolvió en la base de datos: ${res.error}`);
+          return;
+        }
+        setCambioPendiente(null);
+        setCambioConfirmante('');
+        setCambioPassword('');
+        setCambioMotivoRechazo('');
+        if (!aceptado) {
+          avisar.exito(`Cambio de turno rechazado por ${resueltoPor} y registrado en la base de datos. El turno sigue abierto.`);
+          return;
+        }
+        // Se verifica qué pasó de verdad releyendo el turno abierto:
+        // con la 0008 se abre el turno entrante; sin ella, la RPC de
+        // la 0005 solo marca el cambio aceptado y el turno sigue igual.
+        const { turnoBase } = await cargarCaja();
+        if (turnoBase && turnoBase.usuario.trim().toLowerCase() === resueltoPor.trim().toLowerCase()) {
+          avisar.exito(`Cambio de turno aceptado por ${resueltoPor}: se cerró el turno saliente y quedó abierto su turno con el efectivo esperado.`);
+        } else {
+          avisar.info(
+            `Cambio de turno aceptado por ${resueltoPor} y registrado en la base de datos, pero el turno abierto sigue a nombre de ${turnoBase?.usuario || 'quien lo abrió'}: cerrar el saliente y abrir el entrante requiere la migración 0008 propuesta, aún sin aplicar.`
+          );
+        }
+        return;
+      }
+      setCambioPendiente(null);
+      setCambioConfirmante('');
+      setCambioPassword('');
+      setCambioMotivoRechazo('');
+      avisar.info(
+        aceptado
+          ? `Cambio de turno aceptado por ${resueltoPor} solo en esta sesión (modo local); el turno no cambió en la base de datos.`
+          : `Cambio de turno rechazado por ${resueltoPor} solo en esta sesión (modo local).`
+      );
+    } catch (err) {
+      avisar.error(err instanceof Error ? err.message : 'No se pudo resolver el cambio de turno.');
+    }
   };
 
   const totalesSeleccionada = cuentaSeleccionada ? calcularTotalesCuenta(cuentaSeleccionada) : null;
+  const resumenCorte = turno
+    ? calcularEsperadoCorteCiego({ turno, pagos: pagosDelTurno, retiros: retirosTurno })
+    : null;
+  const diferenciaCorte = resumenCorte
+    ? (Number(corteContado) || 0) - resumenCorte.esperadoEfectivo
+    : 0;
 
-  // Resumen del turno para el corte ciego (solo se muestra tras capturar
-  // lo contado).
-  const resumenCorte = useMemo(() => {
-    if (!turno) return null;
-    const esperadoEfectivo = pagosDelTurno.filter((p) => p.metodo === 'efectivo').reduce((s, p) => s + p.monto, 0);
-    const esperadoTerminal = pagosDelTurno.filter((p) => p.metodo === 'terminal' || p.metodo === 'tarjeta').reduce((s, p) => s + p.monto, 0);
-    const esperadoTransferencia = pagosDelTurno.filter((p) => p.metodo === 'transferencia').reduce((s, p) => s + p.monto, 0);
-    return { esperadoEfectivo, esperadoTerminal, esperadoTransferencia };
-  }, [turno, pagosDelTurno]);
+  const selectorConfirmante = (
+    valor: string,
+    onChange: (v: string) => void,
+    etiqueta: string
+  ) => (
+    <select
+      value={valor}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-semibold cursor-pointer"
+      aria-label={etiqueta}
+    >
+      <option value="">-- {etiqueta} --</option>
+      {usuariosConfirmantes.map((u) => (
+        <option key={u.id} value={u.username}>
+          {u.name} ({u.username} · {u.roleLabel})
+        </option>
+      ))}
+    </select>
+  );
+
+  const avisoSinVerificacion = !hayAlmacenLocal && (
+    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2">
+      No hay almacén local de usuarios para verificar credenciales del confirmante.
+      La verificación con Supabase Auth depende de la Edge Function gestionar-usuarios
+      (PR #7, aún no en main); mientras tanto esta acción queda bloqueada.
+    </p>
+  );
 
   return (
     <div className="flex flex-col w-full flex-1 gap-md font-body-md text-slate-800 h-full overflow-y-auto p-md lg:p-0">
@@ -494,6 +850,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
           </h1>
           <p className="font-body-md text-xs text-slate-600 font-normal mt-0.5">
             Una sola caja física · Turno actual: {turno ? `${turno.nombreTurno} (abierto por ${turno.usuario})` : 'sin turno abierto'} · Usuario: {nombreUsuario} ({rolActual})
+            {cargandoCaja ? ' · Cargando la caja…' : ''}
           </p>
         </div>
       </div>
@@ -529,7 +886,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
           </div>
           <button
             type="button"
-            onClick={handleAbrirTurno}
+            onClick={() => void handleAbrirTurno()}
             className="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-bold text-xs cursor-pointer"
           >
             Abrir turno
@@ -566,6 +923,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
               </div>
               <p className="text-[11px] text-slate-500">
                 Al abrir la cuenta se genera automáticamente el cargo de consulta. Nada se atiende sin cargo registrado.
+                Las cuentas abiertas de sesiones anteriores se cargan al entrar a la caja.
               </p>
               <div className="flex flex-col gap-xs">
                 {cuentas.length === 0 && (
@@ -608,12 +966,71 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    {cuentaSeleccionada.cargos.map((cargo) => (
-                      <div key={cargo.id} className="flex justify-between text-xs border-b border-slate-100 py-1">
-                        <span>{cargo.descripcion} <span className="text-slate-400">({cargo.origen})</span></span>
-                        <span className="font-semibold">{formatMXN(cargo.subtotal)}</span>
+                    {cuentaSeleccionada.cargos.map((cargo) => {
+                      const reversado = cargoEstaReversado(cuentaSeleccionada, cargo.id);
+                      return (
+                        <div key={cargo.id} className="flex justify-between items-center text-xs border-b border-slate-100 py-1 gap-2">
+                          <span className={reversado ? 'line-through text-slate-400' : ''}>
+                            {cargo.descripcion} <span className="text-slate-400">({cargo.origen})</span>
+                            {reversado && <span className="text-red-600 no-underline"> · reversado</span>}
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span className="font-semibold">{formatMXN(cargo.subtotal)}</span>
+                            {cuentaSeleccionada.estado === 'abierta' && !reversado && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCargoAReversarId(cargoAReversarId === cargo.id ? null : cargo.id);
+                                  setReversaMotivo('');
+                                }}
+                                className="px-2 py-1 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-50 font-bold text-[11px] cursor-pointer"
+                              >
+                                Reversar
+                              </button>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {cargoAReversarId && cuentaSeleccionada.estado === 'abierta' && (
+                      <div className="flex flex-col gap-2 bg-red-50 border border-red-200 rounded-xl p-3">
+                        <span className="font-semibold text-xs text-red-900">
+                          Reversar cargo: el original queda intacto y se registra el movimiento de reversa.
+                        </span>
+                        <input
+                          type="text"
+                          value={reversaMotivo}
+                          onChange={(e) => setReversaMotivo(e.target.value)}
+                          placeholder="Motivo de la reversa (más de 15 caracteres)"
+                          className="w-full bg-white border border-slate-300 rounded-xl py-2 px-3 text-xs font-semibold outline-none"
+                        />
+                        <div className="flex gap-xs">
+                          <button
+                            type="button"
+                            disabled={!motivoValido(reversaMotivo)}
+                            onClick={handleReversarCargo}
+                            className="px-3 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
+                          >
+                            Confirmar reversa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCargoAReversarId(null)}
+                            className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-xs cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
                       </div>
-                    ))}
+                    )}
+                    {cuentaSeleccionada.movimientos
+                      .filter((m) => m.tipo === 'reversa')
+                      .map((m) => (
+                        <div key={m.id} className="flex justify-between text-xs text-red-700 border-b border-slate-100 py-1">
+                          <span>Reversa: {m.motivo}</span>
+                          <span className="font-semibold">{formatMXN(m.monto)}</span>
+                        </div>
+                      ))}
                     {cuentaSeleccionada.descuentos.map((d) => (
                       <div key={d.id} className="flex justify-between text-xs text-green-700 border-b border-slate-100 py-1">
                         <span>{d.tipo === 'cortesia' ? 'Cortesía' : 'Descuento'}: {d.motivo}</span>
@@ -805,21 +1222,24 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
                   <>
                     <div className="text-xs flex flex-col gap-1">
                       <span className="flex justify-between"><span>Contado (efectivo)</span><b>{formatMXN(Number(corteContado) || 0)}</b></span>
+                      <span className="flex justify-between text-slate-500"><span>Fondo inicial</span><span>{formatMXN(resumenCorte.fondoInicial)}</span></span>
+                      <span className="flex justify-between text-slate-500"><span>+ Pagos en efectivo</span><span>{formatMXN(resumenCorte.pagosEfectivo)}</span></span>
+                      <span className="flex justify-between text-slate-500"><span>− Retiros</span><span>{formatMXN(resumenCorte.totalRetiros)}</span></span>
                       <span className="flex justify-between"><span>Esperado efectivo</span><b>{formatMXN(resumenCorte.esperadoEfectivo)}</b></span>
                       <span className="flex justify-between"><span>Esperado terminal</span><b>{formatMXN(resumenCorte.esperadoTerminal)}</b></span>
                       <span className="flex justify-between"><span>Esperado transferencia</span><b>{formatMXN(resumenCorte.esperadoTransferencia)}</b></span>
                       <span className="flex justify-between border-t border-slate-200 pt-1">
                         <span>Diferencia</span>
-                        <b className={(Number(corteContado) || 0) - resumenCorte.esperadoEfectivo === 0 ? 'text-green-700' : 'text-red-700'}>
-                          {formatMXN((Number(corteContado) || 0) - resumenCorte.esperadoEfectivo)}
-                          {(Number(corteContado) || 0) - resumenCorte.esperadoEfectivo > 0 ? ' (sobrante)' : (Number(corteContado) || 0) - resumenCorte.esperadoEfectivo < 0 ? ' (faltante)' : ''}
+                        <b className={diferenciaCorte === 0 ? 'text-green-700' : 'text-red-700'}>
+                          {formatMXN(diferenciaCorte)}
+                          {diferenciaCorte > 0 ? ' (sobrante)' : diferenciaCorte < 0 ? ' (faltante)' : ''}
                         </b>
                       </span>
                     </div>
                     <div className="flex gap-xs">
                       <button
                         type="button"
-                        onClick={handleConfirmarCierre}
+                        onClick={() => void handleConfirmarCierre()}
                         className="flex-1 px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white font-bold text-xs cursor-pointer"
                       >
                         Confirmar cierre
@@ -840,8 +1260,9 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
             <div className="bg-white rounded-2xl p-md shadow-sm border border-slate-200 flex flex-col gap-2">
               <h3 className="font-headline-sm text-sm font-semibold text-slate-900">Retiro de caja</h3>
               <p className="text-[11px] text-slate-500">
-                Todos pueden retirar (P3). El retiro exige doble confirmación de un usuario distinto.
+                Todos pueden retirar (P3). Quien confirma debe ser otro usuario y escribir su contraseña: se verifica, no es texto libre.
               </p>
+              {avisoSinVerificacion}
               <input
                 type="number"
                 min={0}
@@ -858,31 +1279,44 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
                 placeholder="Motivo del retiro"
                 className="w-full bg-white border border-slate-300 rounded-xl py-2 px-3 text-xs font-semibold outline-none"
               />
+              {selectorConfirmante(retiroConfirmante, setRetiroConfirmante, 'Confirmado por (otro usuario)')}
               <input
-                type="text"
-                value={retiroConfirmadoPor}
-                onChange={(e) => setRetiroConfirmadoPor(e.target.value)}
-                placeholder="Confirmado por (usuario distinto)"
+                type="password"
+                value={retiroPassword}
+                onChange={(e) => setRetiroPassword(e.target.value)}
+                placeholder="Contraseña de quien confirma"
+                autoComplete="off"
                 className="w-full bg-white border border-slate-300 rounded-xl py-2 px-3 text-xs font-semibold outline-none"
               />
               <button
                 type="button"
-                onClick={handleRetiro}
-                className="px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs cursor-pointer"
+                disabled={!hayAlmacenLocal}
+                onClick={() => void handleRetiro()}
+                className="px-4 py-2.5 rounded-xl bg-slate-900 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
               >
                 Registrar retiro
               </button>
+              {retirosTurno.length > 0 && (
+                <div className="text-[11px] text-slate-500 flex flex-col gap-1 border-t border-slate-100 pt-2">
+                  {retirosTurno.map((r) => (
+                    <span key={r.id} className="flex justify-between">
+                      <span>Retiro · {r.motivo} ({r.retiradoPor} / confirma {r.confirmadoPor})</span>
+                      <b>{formatMXN(r.monto)}</b>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="bg-white rounded-2xl p-md shadow-sm border border-slate-200 flex flex-col gap-2">
               <h3 className="font-headline-sm text-sm font-semibold text-slate-900">Cambio de turno</h3>
               <p className="text-[11px] text-slate-500">
-                El turno es un evento, sin horario fijo (P2). El cambio se solicita y lo acepta otro usuario.
+                El turno es un evento, sin horario fijo (P2). Lo solicita quien sale y lo acepta o rechaza otro usuario con sus credenciales.
               </p>
               {!cambioPendiente ? (
                 <button
                   type="button"
-                  onClick={handleSolicitarCambioTurno}
+                  onClick={() => void handleSolicitarCambioTurno()}
                   className="px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs cursor-pointer"
                 >
                   Solicitar cambio de turno
@@ -890,23 +1324,39 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
               ) : (
                 <div className="flex flex-col gap-2">
                   <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2">
-                    Cambio solicitado por {cambioPendiente.solicitadoPor}. Pendiente de aceptación por otro usuario.
+                    Cambio solicitado por {cambioPendiente.solicitadoPor}. Pendiente de que otro usuario lo acepte o rechace con sus credenciales.
                   </p>
+                  {avisoSinVerificacion}
+                  {selectorConfirmante(cambioConfirmante, setCambioConfirmante, 'Acepta/rechaza (otro usuario)')}
+                  <input
+                    type="password"
+                    value={cambioPassword}
+                    onChange={(e) => setCambioPassword(e.target.value)}
+                    placeholder="Contraseña de quien acepta/rechaza"
+                    autoComplete="off"
+                    className="w-full bg-white border border-slate-300 rounded-xl py-2 px-3 text-xs font-semibold outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={cambioMotivoRechazo}
+                    onChange={(e) => setCambioMotivoRechazo(e.target.value)}
+                    placeholder="Motivo (solo si rechaza)"
+                    className="w-full bg-white border border-slate-300 rounded-xl py-2 px-3 text-xs font-semibold outline-none"
+                  />
                   <div className="flex gap-xs">
                     <button
                       type="button"
-                      onClick={() => {
-                        setCambioPendiente(null);
-                        mostrarExito('Cambio de turno aceptado. El turno actual se cierra y se abre uno nuevo.');
-                      }}
-                      className="flex-1 px-4 py-2.5 rounded-xl bg-green-700 hover:bg-green-800 text-white font-bold text-xs cursor-pointer"
+                      disabled={!hayAlmacenLocal}
+                      onClick={() => void handleResolverCambioTurno(true)}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-50 text-white font-bold text-xs cursor-pointer"
                     >
                       Aceptar cambio
                     </button>
                     <button
                       type="button"
-                      onClick={() => setCambioPendiente(null)}
-                      className="flex-1 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-xs cursor-pointer"
+                      disabled={!hayAlmacenLocal}
+                      onClick={() => void handleResolverCambioTurno(false)}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 font-bold text-xs cursor-pointer"
                     >
                       Rechazar
                     </button>
@@ -948,13 +1398,6 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         onAceptar={handleAceptarCancelacion}
         onBorrarYCerrar={handleBorrarYCerrar}
         textoAceptar="Aceptar y cancelar"
-      />
-
-      <AppNotificationModal
-        isOpen={notif.isOpen}
-        message={notif.message}
-        type={notif.type}
-        onClose={() => setNotif({ isOpen: false, message: '', type: 'success' })}
       />
     </div>
   );
