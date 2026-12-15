@@ -6,8 +6,8 @@
  * SUPABASE_SERVICE_ROLE_KEY. Nunca exponerlos en el frontend.
  */
 import {
-  detalleAuditoriaSeguro,
   esMaestro,
+  registroAuditoriaUsuarios,
   normalizarRol,
   resolverCorreoGestion,
   usuarioPublico,
@@ -80,14 +80,7 @@ class AdminApi {
     const res = await fetch(`${this.base}/rest/v1/salud_animal_auditoria_usuarios`, {
       method: 'POST',
       headers: this.headers({ Prefer: 'return=minimal' }),
-      body: JSON.stringify({
-        actor_id: actor.id,
-        actor_correo: actor.email || null,
-        accion,
-        objetivo_id: objetivo?.id || null,
-        objetivo_correo: objetivo?.email || null,
-        detalle: detalleAuditoriaSeguro(detalle),
-      }),
+      body: JSON.stringify(registroAuditoriaUsuarios(actor, accion, objetivo, detalle)),
     });
     if (!res.ok) console.error('No se pudo registrar auditoría de usuarios', res.status);
   }

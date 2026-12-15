@@ -8,11 +8,15 @@ begin;
 create table if not exists public.salud_animal_auditoria_usuarios (
   id uuid primary key default gen_random_uuid(),
   actor_id uuid not null,
-  actor_correo text,
-  accion text not null check (accion in ('crear','actualizar','activar','desactivar','eliminar')),
+  actor_email text,
+  accion text not null check (accion in (
+    'crear_usuario','invitar_usuario','actualizar_usuario','activar_usuario',
+    'desactivar_usuario','eliminar_usuario','restablecer_password','reenviar_invitacion'
+  )),
   objetivo_id uuid,
-  objetivo_correo text,
+  objetivo_email text,
   detalle jsonb not null default '{}'::jsonb,
+  ip inet,
   creado_en timestamptz not null default now()
 );
 
@@ -21,6 +25,31 @@ create index if not exists salud_animal_auditoria_usuarios_creado_en_idx
 create index if not exists salud_animal_auditoria_usuarios_objetivo_idx
   on public.salud_animal_auditoria_usuarios (objetivo_id, creado_en desc);
 
+-- Auditoría inmutable: ni UPDATE ni DELETE, tampoco para service_role.
+create or replace function public.salud_animal_auditoria_usuarios_inmutable()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'salud_animal_auditoria_usuarios es inmutable';
+end;
+$$;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_trigger
+    where tgname = 'salud_animal_auditoria_usuarios_inmutable'
+      and tgrelid = 'public.salud_animal_auditoria_usuarios'::regclass
+      and not tgisinternal
+  ) then
+    create trigger salud_animal_auditoria_usuarios_inmutable
+      before update or delete on public.salud_animal_auditoria_usuarios
+      for each row execute function public.salud_animal_auditoria_usuarios_inmutable();
+  end if;
+end $$;
+
+-- RLS sin políticas: nadie entra por PostgREST salvo service_role (bypassa RLS).
 alter table public.salud_animal_auditoria_usuarios enable row level security;
 revoke all on table public.salud_animal_auditoria_usuarios from public, anon, authenticated;
 grant select, insert on table public.salud_animal_auditoria_usuarios to service_role;

@@ -118,3 +118,27 @@ export function detalleAuditoriaSeguro(input: Record<string, unknown>): Record<s
   const prohibidas = new Set(['password', 'contrasena', 'contraseña', 'token', 'secret', 'service_role_key']);
   return Object.fromEntries(Object.entries(input).filter(([k]) => !prohibidas.has(k.toLowerCase())));
 }
+
+const ACCIONES_AUDITORIA: Record<string, string> = {
+  crear: 'crear_usuario',
+  actualizar: 'actualizar_usuario',
+  activar: 'activar_usuario',
+  desactivar: 'desactivar_usuario',
+  eliminar: 'eliminar_usuario',
+};
+
+export function registroAuditoriaUsuarios(
+  actor: UsuarioAuthCrudo,
+  accion: string,
+  objetivo: UsuarioAuthCrudo | null,
+  detalle: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    actor_id: actor.id,
+    actor_email: actor.email || null,
+    accion: ACCIONES_AUDITORIA[accion] || accion,
+    objetivo_id: objetivo?.id || null,
+    objetivo_email: objetivo?.email || null,
+    detalle: detalleAuditoriaSeguro(detalle),
+  };
+}

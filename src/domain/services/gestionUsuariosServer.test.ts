@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  detalleAuditoriaSeguro, esMaestro, resolverCorreoGestion, usuarioPublico,
+  detalleAuditoriaSeguro, esMaestro, registroAuditoriaUsuarios, resolverCorreoGestion, usuarioPublico,
   validarContrasena, validarProteccionMaestro,
 } from '../../../supabase/functions/_shared/gestionUsuarios';
 
@@ -40,5 +40,20 @@ describe('gestionar-usuarios (servidor)', () => {
   });
   it('auditoría elimina secretos', () => {
     expect(detalleAuditoriaSeguro({ rol: 'admin', password: 'x', token: 'y' })).toEqual({ rol: 'admin' });
+  });
+  it('auditoría usa esquema real actor_email/objetivo_email y acciones canónicas', () => {
+    const esperado: Record<string, string> = {
+      crear: 'crear_usuario', actualizar: 'actualizar_usuario', activar: 'activar_usuario',
+      desactivar: 'desactivar_usuario', eliminar: 'eliminar_usuario',
+    };
+    for (const [accion, canonica] of Object.entries(esperado)) {
+      const registro = registroAuditoriaUsuarios(maestro, accion, admin, { rol: 'admin', password: 'x' });
+      expect(registro).toEqual({
+        actor_id: 'm1', actor_email: 'dexterh4ck@gmail.com', accion: canonica,
+        objetivo_id: 'a1', objetivo_email: 'carlos@salud-animal.mx', detalle: { rol: 'admin' },
+      });
+      expect(registro).not.toHaveProperty('actor_correo');
+      expect(registro).not.toHaveProperty('objetivo_correo');
+    }
   });
 });
