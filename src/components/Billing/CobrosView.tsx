@@ -6,6 +6,7 @@ import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { formatPriceInputDisplay, parsePriceInput } from '../../domain/services/billingService';
 import { formatDate } from '../../utils/dateUtils';
 import { CajaView } from './CajaView';
+import { ConceptosPreciosView } from './ConceptosPreciosView';
 import { ReporteTrabajadoresView } from './ReporteTrabajadoresView';
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -39,6 +40,10 @@ interface CobrosViewProps {
     customInvoiceNumber?: string;
   }) => void;
   onNavigateToHistorial?: () => void;
+  /** Conceptos y precios sincronizó un servicio del catálogo (estado de App). */
+  onServicioCatalogoSincronizado?: (item: ServiceCatalogItem) => void;
+  /** Conceptos y precios sincronizó un producto (estado de App). */
+  onProductoSincronizado?: (producto: Product) => void;
 }
 
 export const CobrosView: React.FC<CobrosViewProps> = ({
@@ -50,7 +55,9 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
   products = [],
   servicesCatalog = [],
   onCheckout,
-  onNavigateToHistorial
+  onNavigateToHistorial,
+  onServicioCatalogoSincronizado,
+  onProductoSincronizado
 }) => {
   const [targetPatientId, setTargetPatientId] = useState<string>(selectedPatient.id);
   const currentPatient = patients.find(p => p.id === targetPatientId) || selectedPatient;
@@ -227,6 +234,15 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
         patients={patients}
         servicesCatalog={servicesCatalog}
         products={products}
+      />
+    );
+  }
+
+  if (activeSubmodule === 'conceptos-precios') {
+    return (
+      <ConceptosPreciosView
+        onServicioCatalogoSincronizado={onServicioCatalogoSincronizado}
+        onProductoSincronizado={onProductoSincronizado}
       />
     );
   }

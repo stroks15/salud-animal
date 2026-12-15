@@ -120,6 +120,11 @@ import {
   deleteGroomingAppointmentFromSupabase
 } from './domain/services/supabaseService';
 import { deleteAppointmentFromList, calculateDurationMinutes, calculateEndTime, formatDateToISO } from './domain/services/agendaService';
+import {
+  desactivarConceptoDeCatalogo,
+  sincronizarConceptoDesdeProducto,
+  sincronizarConceptoDesdeServicio
+} from './domain/services/conceptosPosService';
 import { isSlotFree } from './domain/services/availabilityService';
 import { findNextFreeSlot, notifyAppointmentChange, normalizeMxPhone } from './domain/services/whatsappSyncService';
 import {
@@ -1231,13 +1236,77 @@ export const App: React.FC = () => {
     deleteGroomingAppointmentFromSupabase(id);
   };
 
+  // --- Conceptos y precios: sincronización catálogo <-> pos_conceptos ---
+  // Al crear/editar en Inventario se hace upsert del concepto
+  // 'pos-concepto-<uuid>' para que el cargo en Caja no falle por FK y
+  // el precio sea el mismo en ambos lados. Sin sesión Auth o sin uuid
+  // real no se escribe nada (modo local, como hasta ahora); un fallo de
+  // sincronización nunca bloquea el flujo de Inventario.
+  const sincronizarConceptoDeServicio = (servicio: ServiceCatalogItem) => {
+    void sincronizarConceptoDesdeServicio(
+      {
+        id: servicio.id,
+        nombre: servicio.name,
+        precio: servicio.price,
+        activo: servicio.isActive !== false
+      },
+      userSession?.username
+    ).catch(() => {});
+  };
+
+  const sincronizarConceptoDeProducto = (producto: Product) => {
+    void sincronizarConceptoDesdeProducto(
+      {
+        id: producto.id,
+        nombre: producto.name,
+        categoria: producto.category,
+        precio: producto.price
+      },
+      userSession?.username
+    ).catch(() => {});
+  };
+
+  // La vista Conceptos y precios avisa cuando creó/actualizó una fila
+  // del catálogo: se refleja en el estado sin recargar, conservando los
+  // campos locales (categoría de dominio, descripción, stock).
+  const handleServicioCatalogoSincronizado = (item: ServiceCatalogItem) => {
+    setServicesCatalog(prev =>
+      prev.some(s => s.id === item.id)
+        ? prev.map(s =>
+            s.id === item.id
+              ? {
+                  ...s,
+                  name: item.name,
+                  price: item.price,
+                  isActive: item.isActive,
+                  priceLastUpdated: item.priceLastUpdated
+                }
+              : s
+          )
+        : [...prev, item]
+    );
+  };
+
+  const handleProductoSincronizado = (producto: Product) => {
+    setProducts(prev =>
+      prev.some(p => p.id === producto.id)
+        ? prev.map(p =>
+            p.id === producto.id ? { ...p, name: producto.name, price: producto.price } : p
+          )
+        : [...prev, producto]
+    );
+  };
+
   const handleAddStockEntry = (productId: string, quantity: number, provider?: string) => {
     const product = products.find(p => p.id === productId);
     if (!product) return;
     const { updatedProduct } = recordStockEntry(product, quantity, provider);
     setProducts(products.map(p => p.id === productId ? updatedProduct : p));
     upsertProductToSupabase(updatedProduct).then(res => {
-      if (res.success) adoptarUuidEnSesion(productId, res.id);
+      if (res.success) {
+        adoptarUuidEnSesion(productId, res.id);
+        sincronizarConceptoDeProducto(res.id ? { ...updatedProduct, id: res.id } : updatedProduct);
+      }
     });
   };
 
@@ -1252,6 +1321,7 @@ export const App: React.FC = () => {
       // re-apunta cualquier referencia de la sesión al id local.
       adoptarUuidEnSesion(product.id, res.id);
       const productoGuardado = res.id ? { ...product, id: res.id } : product;
+      sincronizarConceptoDeProducto(productoGuardado);
       setProducts(prev => [...prev, productoGuardado]);
       setNotifModal({
         isOpen: true,
@@ -1270,15 +1340,23 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateProduct = (id: string, prodData: Partial<Product>) => {
+    const actual = products.find(p => p.id === id);
     setProducts(prev => prev.map(p => p.id === id ? { ...p, ...prodData } : p));
     updateProductInSupabase(id, prodData).then(res => {
-      if (res.success) adoptarUuidEnSesion(id, res.id);
+      if (res.success) {
+        adoptarUuidEnSesion(id, res.id);
+        if (actual) {
+          sincronizarConceptoDeProducto({ ...actual, ...prodData, id: res.id || id });
+        }
+      }
     });
   };
 
   const handleDeleteProduct = (id: string) => {
     setProducts(prev => prev.filter(p => p.id !== id));
     deleteProductFromSupabase(id);
+    // El concepto no se borra (cargos históricos): se desactiva.
+    void desactivarConceptoDeCatalogo(id).catch(() => {});
   };
 
   const handleAddServiceToCatalog = async (item: Omit<ServiceCatalogItem, 'id'>) => {
@@ -1292,6 +1370,7 @@ export const App: React.FC = () => {
     if (res.success) {
       adoptarUuidEnSesion(newItem.id, res.id);
       const servicioGuardado = res.id ? { ...newItem, id: res.id } : newItem;
+      sincronizarConceptoDeServicio(servicioGuardado);
       setServicesCatalog(prev => [...prev, servicioGuardado]);
       setNotifModal({
         isOpen: true,
@@ -1310,19 +1389,29 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateServiceInCatalog = (id: string, itemData: Partial<ServiceCatalogItem>) => {
+    const actual = servicesCatalog.find(s => s.id === id);
+    const actualizado = actual
+      ? { ...actual, ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) }
+      : null;
     setServicesCatalog(prev => prev.map(s => s.id === id ? { ...s, ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) } : s));
-    updateServiceCatalogItemInSupabase(id, { ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) });
+    updateServiceCatalogItemInSupabase(id, { ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) }).then(res => {
+      if (res.success && actualizado) sincronizarConceptoDeServicio(actualizado);
+    });
   };
 
   const handleDeleteServiceFromCatalog = (id: string) => {
     setServicesCatalog(prev => prev.filter(s => s.id !== id));
     deleteServiceCatalogItemFromSupabase(id);
+    // El concepto no se borra (cargos históricos): se desactiva.
+    void desactivarConceptoDeCatalogo(id).catch(() => {});
   };
 
   const handleUpdateServicesCatalog = (updatedServices: ServiceCatalogItem[]) => {
     setServicesCatalog(updatedServices);
     updatedServices.forEach(item => {
-      updateServiceCatalogItemInSupabase(item.id, item);
+      updateServiceCatalogItemInSupabase(item.id, item).then(res => {
+        if (res.success) sincronizarConceptoDeServicio(item);
+      });
     });
   };
 
@@ -1332,7 +1421,10 @@ export const App: React.FC = () => {
     const { updatedProduct } = recordStockAdjustment(product, newStock, reason);
     setProducts(products.map(p => p.id === productId ? updatedProduct : p));
     upsertProductToSupabase(updatedProduct).then(res => {
-      if (res.success) adoptarUuidEnSesion(productId, res.id);
+      if (res.success) {
+        adoptarUuidEnSesion(productId, res.id);
+        sincronizarConceptoDeProducto(res.id ? { ...updatedProduct, id: res.id } : updatedProduct);
+      }
     });
   };
 
@@ -1340,7 +1432,10 @@ export const App: React.FC = () => {
     setProducts(updatedProducts);
     updatedProducts.forEach(p => {
       upsertProductToSupabase(p).then(res => {
-        if (res.success) adoptarUuidEnSesion(p.id, res.id);
+        if (res.success) {
+          adoptarUuidEnSesion(p.id, res.id);
+          sincronizarConceptoDeProducto(res.id ? { ...p, id: res.id } : p);
+        }
       });
     });
   };
@@ -1395,7 +1490,10 @@ export const App: React.FC = () => {
       const nextProducts = processStockReceiptFromBill(bill, prevProducts);
       nextProducts.forEach(p => {
         upsertProductToSupabase(p).then(res => {
-          if (res.success) adoptarUuidEnSesion(p.id, res.id);
+          if (res.success) {
+            adoptarUuidEnSesion(p.id, res.id);
+            sincronizarConceptoDeProducto(res.id ? { ...p, id: res.id } : p);
+          }
         });
       });
       return nextProducts;
@@ -1944,6 +2042,8 @@ export const App: React.FC = () => {
                 servicesCatalog={servicesCatalog}
                 onCheckout={handleCheckout}
                 onNavigateToHistorial={() => setActiveSubmodule('historial-cobros')}
+                onServicioCatalogoSincronizado={handleServicioCatalogoSincronizado}
+                onProductoSincronizado={handleProductoSincronizado}
               />
             )}
 
