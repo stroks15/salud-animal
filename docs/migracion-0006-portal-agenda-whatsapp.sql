@@ -2916,7 +2916,15 @@ BEGIN
     ON CONFLICT (id) DO UPDATE SET public = false
   $sql$;
 
-  EXECUTE 'ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY';
+  -- En Supabase storage.objects pertenece a otro rol y RLS ya viene activo;
+  -- no intentar ALTER TABLE (falla con 42501 must be owner). Solo verificar.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'storage' AND c.relname = 'objects' AND c.relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'MIGRACION_0006: storage.objects sin RLS; activar desde Supabase antes de continuar.';
+  END IF;
 
   FOR p IN
     SELECT policyname
