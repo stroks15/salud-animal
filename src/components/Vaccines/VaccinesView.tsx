@@ -12,6 +12,7 @@ import {
   VACCINE_SCHEDULE_STATUS_LABELS,
 } from '../../domain/services/vaccineScheduleService';
 import { getRecentOrFilteredPatients } from '../../domain/services/patientService';
+import { normalizeMxPhone } from '../../domain/services/whatsappSyncService';
 import { AppConfirmModal } from '../Common/AppConfirmModal';
 import { formatDate } from '../../utils/dateUtils';
 
@@ -885,7 +886,10 @@ export const VaccinesView: React.FC<VaccinesViewProps> = ({
                   );
                 }
 
-                const cleanPhone = (phone?: string) => phone ? phone.replace(/[^0-9]/g, '') : '';
+                // Teléfono mexicano para wa.me: a un número local de 10
+                // dígitos se le antepone 52 (antes el enlace salía sin
+                // código de país y WhatsApp no lo resolvía).
+                const telefonoWhatsApp = normalizeMxPhone(activePatient.ownerPhone) || '';
                 const reminderText = formatVaccineReminderMessage(
                   activePatient.ownerName,
                   pendingVaccine.vaccineName,
@@ -912,9 +916,9 @@ export const VaccinesView: React.FC<VaccinesViewProps> = ({
                             <span className="material-symbols-outlined text-[13px] text-[#2563EB]">done_all</span>
                             <span className="font-label-sm text-[10px] text-[#1E40AF] font-semibold">Entregado</span>
                           </div>
-                          {activePatient.ownerPhone && (
+                          {telefonoWhatsApp && (
                             <a
-                              href={`https://wa.me/${cleanPhone(activePatient.ownerPhone)}?text=${encodeURIComponent(reminderText)}`}
+                              href={`https://wa.me/${telefonoWhatsApp}?text=${encodeURIComponent(reminderText)}`}
                               target="_blank"
                               rel="noreferrer"
                               className="text-[10px] font-bold text-[#25D366] hover:underline flex items-center gap-0.5"
