@@ -53,6 +53,41 @@ describe('authService', () => {
     expect(user).not.toBeNull();
     expect(user?.role).toBe('Administrador');
     expect(user?.name).toBe('Carlos');
+    // La sesión usa el nombre de usuario, no el correo.
+    expect(user?.username).toBe('Carlos');
+  });
+
+  it('authenticateUser should accept login by username without email (luis)', async () => {
+    const user = await authenticateUser('luis', 'SaludAnimal123');
+    expect(user).not.toBeNull();
+    expect(user?.role).toBe('Recepcion');
+    expect(user?.username).toBe('Luis');
+  });
+
+  it('authenticateUser should fall back to Supabase Auth with the internal email when the local password does not match', async () => {
+    vi.spyOn(supabase.auth, 'signInWithPassword').mockResolvedValueOnce({
+      data: {
+        user: {
+          id: 'user-carlos',
+          email: 'carlos@salud-animal.mx',
+          user_metadata: { full_name: 'Carlos', role: 'Administrador' }
+        } as any,
+        session: {} as any
+      },
+      error: null
+    });
+
+    // El usuario escribe solo "carlos" y la contraseña de Supabase Auth;
+    // el correo se resuelve por dentro y nunca se pide en la pantalla.
+    const user = await authenticateUser('carlos', 'ClaveDeSupabase123');
+    expect(user).not.toBeNull();
+    expect(user?.role).toBe('Administrador');
+    expect(user?.username).toBe('Carlos');
+  });
+
+  it('authenticateUser should reject an unknown username (no email to resolve)', async () => {
+    const user = await authenticateUser('desconocido', 'CualquierClave123');
+    expect(user).toBeNull();
   });
 
   it('authenticateUser should reject invalid credentials or missing email', async () => {

@@ -18,7 +18,21 @@ import {
   generateTimeSlots,
   isSlotOccupiedByAppointment,
 } from './agendaService';
-import type { MedicalAppointment, Patient } from '../types';
+import {
+  formatAvailabilityMessage,
+  getFreeSlots,
+  isSlotFree,
+} from './availabilityService';
+import {
+  getTutorPhoneForAppointment,
+  parseReminderReply,
+} from './reminderService';
+import { getSurgeryStatusLabel } from './surgeryStatusService';
+import {
+  evaluatePatientVaccineSchedule,
+  VACCINE_SCHEDULE_STATUS_LABELS,
+} from './vaccineScheduleService';
+import type { MedicalAppointment, Patient, VaccineCatalogItem, VaccineDosis } from '../types';
 
 export const BOT_CONFIG_STORAGE_KEY = 'salud_animal_whatsapp_bot_config';
 
@@ -59,6 +73,24 @@ export interface BotMessages {
   contact: string;
   fallback: string;
   unknownPet: string;
+  availabilityAskDate: string;
+  paymentMethods: string;
+  surgeryAskPet: string;
+  surgeryUnknown: string;
+  vaccinesAskPet: string;
+  vaccinesUnknown: string;
+  cancelNone: string;
+  cancelList: string;
+  cancelAskConfirm: string;
+  cancelDone: string;
+  rescheduleList: string;
+  rescheduleAskDate: string;
+  rescheduleAskTime: string;
+  rescheduleConfirm: string;
+  rescheduleDone: string;
+  reminderConfirmed: string;
+  reminderCancelled: string;
+  reminderRescheduleAskDate: string;
 }
 
 export interface BotConfig {
@@ -102,6 +134,42 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
       'Disculpa, no entendí tu mensaje. Puedo ayudarte a agendar una cita, o informarte sobre horarios, servicios, precios y ubicación. ¿Qué necesitas?',
     unknownPet:
       'No encontré a {mascota} en nuestros registros; la registraremos como mascota nueva al confirmar la cita.',
+    availabilityAskDate:
+      '¿Para qué día quieres consultar disponibilidad? Puedes escribir "hoy", "mañana" o una fecha como 12/12/2026. Atendemos de lunes a sábado de 08:00 a 19:00.',
+    paymentMethods:
+      'Aceptamos efectivo, tarjeta de débito y crédito, transferencia bancaria y pago con terminal de Mercado Pago en la clínica. ¿Te ayudo con algo más?',
+    surgeryAskPet:
+      'Claro, ¿de qué mascota quieres saber? Dime su nombre.',
+    surgeryUnknown:
+      'No encontré a {mascota} en nuestros registros. ¿Me confirmas el nombre de la mascota?',
+    vaccinesAskPet:
+      '¿De qué mascota quieres consultar las vacunas? Dime su nombre.',
+    vaccinesUnknown:
+      'No encontré a {mascota} en nuestros registros. ¿Me confirmas el nombre de la mascota?',
+    cancelNone:
+      'No encontré citas próximas a tu nombre. Si quieres agendar una, dime "quiero una cita".',
+    cancelList:
+      'Tienes estas citas próximas:\n{lista}\nResponde el número o el nombre de la mascota para cancelar.',
+    cancelAskConfirm:
+      '¿Cancelo esta cita?\nMascota: {mascota}\nFecha: {fecha}\nHora: {hora}\nResponde sí para cancelar o no para conservarla.',
+    cancelDone:
+      'Listo, tu cita para {mascota} del {fecha} a las {hora} quedó cancelada. Si quieres reagendar, dime "quiero una cita".',
+    rescheduleList:
+      'Tienes estas citas próximas:\n{lista}\nResponde el número o el nombre de la mascota para reprogramar.',
+    rescheduleAskDate:
+      '¿Para qué día quieres mover la cita de {mascota}? Puedes escribir "hoy", "mañana" o una fecha como 12/12/2026.',
+    rescheduleAskTime:
+      '¿A qué hora? Atendemos de 08:00 a 19:00.',
+    rescheduleConfirm:
+      'Te confirmo el cambio:\nMascota: {mascota}\nNueva fecha: {fecha}\nNueva hora: {hora}\n\n¿Confirmo el cambio? Responde sí o no.',
+    rescheduleDone:
+      '¡Listo! Tu cita para {mascota} quedó reprogramada para el {fecha} a las {hora}. Te esperamos en José Bernardo Couto 226, Nezahualcóyotl.',
+    reminderConfirmed:
+      '¡Perfecto! Tu cita quedó confirmada. Te esperamos en la clínica. Si necesitas cambiarla, escríbenos por aquí.',
+    reminderCancelled:
+      'Entendido, tu cita quedó cancelada. Si quieres reagendar, dime "quiero una cita".',
+    reminderRescheduleAskDate:
+      'Claro, ¿para qué día quieres mover tu cita? Puedes escribir "hoy", "mañana" o una fecha como 12/12/2026.',
   },
 };
 
@@ -278,7 +346,25 @@ export function getInfoReply(text: string, config: BotConfig): string | null {
   return null;
 }
 
-export type BotStep = 'idle' | 'askPet' | 'askReason' | 'askDate' | 'askTime' | 'confirm';
+export type BotStep =
+  | 'idle'
+  | 'askPet'
+  | 'askReason'
+  | 'askDate'
+  | 'askTime'
+  | 'confirm'
+  | 'askAvailabilityDate'
+  | 'cancelChoose'
+  | 'cancelConfirm'
+  | 'rescheduleChoose'
+  | 'rescheduleDate'
+  | 'rescheduleTime'
+  | 'rescheduleConfirm'
+  | 'askSurgeryPet'
+  | 'askVaccinePet'
+  | 'reminderRescheduleDate'
+  | 'reminderRescheduleTime'
+  | 'reminderRescheduleConfirm';
 
 export interface BotSession {
   step: BotStep;
@@ -286,6 +372,12 @@ export interface BotSession {
   reason?: string;
   date?: string;
   time?: string;
+  /** Cita que se está cancelando o reprogramando. */
+  appointmentId?: string;
+  /** Citas próximas del remitente (para elegir por número o mascota). */
+  appointmentChoices?: MedicalAppointment[];
+  /** Cita del recordatorio que se está respondiendo. */
+  pendingReminderAppointmentId?: string;
 }
 
 export function createBotSession(): BotSession {
@@ -298,6 +390,14 @@ export interface BotContext {
   patients: Patient[];
   /** Fecha de referencia YYYY-MM-DD (hoy). Para tests; si no se da, se usa la fecha real. */
   today?: string;
+  /** Teléfono del remitente (normalizado, solo dígitos con código MX 52). */
+  senderPhone?: string;
+  /** Cita sobre la que llegó un recordatorio y que el tutor está respondiendo. */
+  pendingReminderAppointment?: MedicalAppointment;
+  /** Dosis registradas (para consultar el esquema de vacunas de una mascota). */
+  vaccineDoses?: VaccineDosis[];
+  /** Catálogo de vacunas (reservado para mensajes con precios por vacuna). */
+  vaccineCatalog?: VaccineCatalogItem[];
 }
 
 export interface BotProcessResult {
@@ -306,6 +406,14 @@ export interface BotProcessResult {
   completedBooking?: { petName: string; reason: string; date: string; time: string };
   isUrgent: boolean;
   matchedKeywords: string[];
+  /** La cita que el tutor canceló (por recordatorio o por flujo de cancelación). */
+  cancelledAppointmentId?: string;
+  /** La cita que el tutor confirmó como respuesta a un recordatorio. */
+  confirmedAppointmentId?: string;
+  /** La cita reprogramada por el tutor (cancelación de recordatorio o flujo propio). */
+  rescheduledAppointment?: { id: string; date: string; time: string };
+  /** Acción del tutor como respuesta a un recordatorio de cita. */
+  reminderAction?: 'confirmar' | 'cancelar' | 'reagendar';
 }
 
 const BOOKING_INTENT_WORDS = ['cita', 'agendar', 'turno', 'reservar', 'consulta'];
@@ -315,6 +423,222 @@ const NO_WORDS = ['no', 'cambiar', 'corregir'];
 
 function containsWord(normalized: string, word: string): boolean {
   return new RegExp(`\\b${escapeRegExp(word)}\\b`).test(normalized);
+}
+
+function formatDateEsShort(isoDate: string): string {
+  const parts = (isoDate || '').split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function formatAppointmentChoice(index: number, appt: MedicalAppointment): string {
+  return `${index + 1}. ${appt.patientName} — ${formatDateEsShort(appt.date)} ${appt.time} (${appt.reason || 'Consulta'})`;
+}
+
+function formatAppointmentList(appointments: MedicalAppointment[]): string {
+  return appointments.map((a, i) => formatAppointmentChoice(i, a)).join('\n');
+}
+
+/**
+ * Citas próximas vigentes de un teléfono, ordenadas por fecha y hora.
+ * Si no hay teléfono, devuelve [] (no se adivina de quién es la cita).
+ */
+function findUpcomingAppointmentsForSender(
+  context: BotContext
+): MedicalAppointment[] {
+  if (!context.senderPhone) return [];
+  const now = new Date(`${getTodayIso(context)}T00:00:00`);
+  const list: MedicalAppointment[] = [];
+  for (const appt of context.appointments) {
+    if (appt.status !== 'pending' && appt.status !== 'confirmed') continue;
+    const phone = getTutorPhoneForAppointment(appt, context.patients);
+    if (!phone || phone !== context.senderPhone) continue;
+    const ms = new Date(`${appt.date}T${appt.time || '00:00'}:00`).getTime();
+    if (!isNaN(ms) && ms >= now.getTime()) list.push(appt);
+  }
+  return list.sort((a, b) =>
+    `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`)
+  );
+}
+
+function pickAppointmentFromChoice(
+  text: string,
+  choices: MedicalAppointment[]
+): MedicalAppointment | null {
+  if (!choices || choices.length === 0) return null;
+  const normalized = normalizeIncomingText(text);
+  const asNumber = /^(\d{1,2})$/.exec(normalized);
+  if (asNumber) {
+    const index = Number(asNumber[1]) - 1;
+    if (index >= 0 && index < choices.length) return choices[index];
+    return null;
+  }
+  const byPet = choices.find((a) =>
+    normalizeIncomingText(a.patientName).includes(normalized) ||
+    normalized.includes(normalizeIncomingText(a.patientName))
+  );
+  return byPet || null;
+}
+
+function isGreeting(normalized: string): boolean {
+  return (
+    normalized === 'hola' ||
+    normalized.startsWith('hola,') ||
+    normalized.startsWith('hola!') ||
+    normalized.startsWith('buenos dias') ||
+    normalized.startsWith('buenas tardes') ||
+    normalized.startsWith('buenas noches') ||
+    normalized.startsWith('que tal') ||
+    normalized.startsWith('qué tal')
+  );
+}
+
+function isAvailabilityIntent(normalized: string): boolean {
+  return (
+    normalized.includes('disponib') ||
+    normalized.includes('hay lugar') ||
+    normalized.includes('tienen lugar') ||
+    normalized.includes('horarios libres') ||
+    normalized.includes('hueco') ||
+    normalized.includes('lugar libre') ||
+    normalized.includes('hay cita') ||
+    normalized.includes('tienen espacio')
+  );
+}
+
+function isCancelAppointmentIntent(normalized: string): boolean {
+  return (
+    normalized.includes('cancelar') &&
+    (normalized.includes('cita') || normalized.includes('turno') || normalized.includes('reserva'))
+  );
+}
+
+function isRescheduleIntent(normalized: string): boolean {
+  return (
+    normalized.includes('reprogramar') ||
+    normalized.includes('reagendar') ||
+    normalized.includes('cambiar mi cita') ||
+    normalized.includes('cambiar la cita') ||
+    normalized.includes('cambiar la fecha') ||
+    normalized.includes('cambiar la hora') ||
+    normalized.includes('mover mi cita') ||
+    normalized.includes('mover la cita')
+  );
+}
+
+function isSurgeryStatusIntent(normalized: string): boolean {
+  return (
+    normalized.includes('como esta') ||
+    normalized.includes('cómo está') ||
+    normalized.includes('estado de') ||
+    normalized.includes('operaron') ||
+    normalized.includes('como va') ||
+    normalized.includes('cómo va')
+  );
+}
+
+function isVaccineStatusIntent(normalized: string): boolean {
+  if (!normalized.includes('vacuna')) return false;
+  return (
+    normalized.includes('falta') ||
+    normalized.includes('pendiente') ||
+    normalized.includes('le toca') ||
+    normalized.includes('al dia') ||
+    normalized.includes('vencid') ||
+    normalized.includes('que vacunas')
+  );
+}
+
+function isPaymentIntent(normalized: string): boolean {
+  return (
+    normalized.includes('aceptan tarjeta') ||
+    normalized.includes('aceptan efectivo') ||
+    normalized.includes('formas de pago') ||
+    normalized.includes('como pago') ||
+    normalized.includes('cómo pago') ||
+    normalized.includes('mercado pago') ||
+    normalized.includes('con tarjeta') ||
+    normalized.includes('con transferencia')
+  );
+}
+
+/** Extrae una fecha ("hoy", "mañana" o dd/mm) de un texto libre. */
+function extractDateFromText(text: string, todayIso: string): string | null {
+  const normalized = normalizeIncomingText(text);
+  if (!normalized) return null;
+  if (/\bhoy\b/.test(normalized)) return todayIso;
+  if (/\bmañana\b/.test(normalized) || /\bmanana\b/.test(normalized)) {
+    return addDaysIso(todayIso, 1);
+  }
+  const shortMatch = /(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?/.exec(normalized);
+  if (shortMatch) {
+    const day = Number(shortMatch[1]);
+    const month = Number(shortMatch[2]);
+    let year = Number(todayIso.slice(0, 4));
+    if (shortMatch[3]) {
+      year = shortMatch[3].length === 2 ? 2000 + Number(shortMatch[3]) : Number(shortMatch[3]);
+    }
+    const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return isValidIsoDate(iso) ? iso : null;
+  }
+  return null;
+}
+
+/** Respuesta del bot con el estado de cirugía de una mascota. */
+function buildSurgeryStatusReply(patient: Patient): string {
+  const status = patient.surgeryStatus;
+  if (!status) {
+    return (
+      `No tenemos registrada ninguna cirugía en curso para ${patient.name}. ` +
+      `Si lo operaron recientemente, llámanos al 55 7958 0706 y te confirmamos su estado.`
+    );
+  }
+  const details: Record<string, string> = {
+    en_espera:
+      'Está en espera para entrar a cirugía; te avisaremos en cuanto entre a quirófano.',
+    en_cirugia:
+      'Ya está en cirugía; el veterinario te avisará en cuanto termine.',
+    en_recuperacion:
+      'Salió de cirugía y está en recuperación, estable y bajo observación. Te avisaremos cuando esté listo para irse a casa.',
+    alta: '¡Ya recibió el alta! Puedes venir por él/ella a la clínica.',
+  };
+  return `Estado de ${patient.name}: ${getSurgeryStatusLabel(status)}. ${details[status] || ''}`;
+}
+
+/** Respuesta del bot con el semáforo de vacunas de una mascota. */
+function buildVaccineStatusReply(
+  patient: Patient,
+  context: BotContext
+): string {
+  const evaluation = evaluatePatientVaccineSchedule(
+    patient,
+    context.vaccineDoses || [],
+    getTodayIso(context)
+  );
+  const pending = evaluation.rows.filter(
+    (r) => r.status === 'vencido' || r.status === 'faltante' || r.status === 'proximo'
+  );
+  const lines = evaluation.rows
+    .map((r) => {
+      const label = VACCINE_SCHEDULE_STATUS_LABELS[r.status];
+      const due = r.dueDate ? ` (toca el ${formatDateEsShort(r.dueDate)})` : '';
+      return `• ${r.name}: ${label}${due}`;
+    })
+    .join('\n');
+  const breedLine = evaluation.breedNote ? `\nNota: ${evaluation.breedNote}` : '';
+  if (pending.length === 0) {
+    return `Vacunas de ${patient.name}:\n${lines}\n¡Está al día!${breedLine}`;
+  }
+  return (
+    `Vacunas de ${patient.name}:\n${lines}\n\n` +
+    `¿Quieres agendar una cita para ponerlo al día? Dime "quiero una cita".${breedLine}`
+  );
+}
+
+function findPatientByName(patients: Patient[], name: string): Patient | undefined {
+  const clean = normalizeIncomingText(name || '');
+  if (!clean) return undefined;
+  return patients.find((p) => normalizeIncomingText(p.name) === clean);
 }
 
 function fillTemplate(
@@ -447,8 +771,10 @@ function idleResult(reply: string, session: BotSession): BotProcessResult {
 
 /**
  * Procesa un mensaje entrante de WhatsApp y avanza la máquina de estados
- * del agendamiento. Función pura: no modifica la sesión recibida, devuelve
- * una nueva. La urgencia tiene prioridad sobre todo lo demás.
+ * del bot. Función pura: no modifica la sesión recibida, devuelve una
+ * nueva. La urgencia tiene prioridad sobre todo lo demás; las respuestas
+ * a recordatorios (CONFIRMAR / CANCELAR / REAGENDAR) tienen prioridad
+ * sobre el resto de intenciones cuando hay una cita recordada.
  */
 export function processBotMessage(
   text: string,
@@ -457,6 +783,7 @@ export function processBotMessage(
 ): BotProcessResult {
   const { config } = context;
   const normalized = normalizeIncomingText(text);
+  const messages = config.messages;
 
   // 1. Urgencia: prioridad sobre todo, sin avanzar el flujo.
   const urgency = detectUrgency(text, config.urgencyKeywords);
@@ -469,21 +796,157 @@ export function processBotMessage(
     };
   }
 
-  // 2. Cancelar / salir: reinicia la conversación en cualquier paso.
-  if (CANCEL_WORDS.some((word) => containsWord(normalized, word))) {
+  // 2. Respuesta a un recordatorio de cita (CONFIRMAR / CANCELAR / REAGENDAR).
+  const pendingReminder = context.pendingReminderAppointment;
+  if (pendingReminder && session.step === 'idle') {
+    const action = parseReminderReply(text);
+    if (action === 'confirmar') {
+      return {
+        reply: messages.reminderConfirmed,
+        session: createBotSession(),
+        isUrgent: false,
+        matchedKeywords: [],
+        confirmedAppointmentId: pendingReminder.id,
+        reminderAction: 'confirmar',
+      };
+    }
+    if (action === 'cancelar') {
+      return {
+        reply: messages.reminderCancelled,
+        session: createBotSession(),
+        isUrgent: false,
+        matchedKeywords: [],
+        cancelledAppointmentId: pendingReminder.id,
+        reminderAction: 'cancelar',
+      };
+    }
+    if (action === 'reagendar') {
+      return idleResult(messages.reminderRescheduleAskDate, {
+        step: 'reminderRescheduleDate',
+        appointmentId: pendingReminder.id,
+        petName: pendingReminder.patientName,
+        pendingReminderAppointmentId: pendingReminder.id,
+      });
+    }
+  }
+
+  // 3. Cancelar / salir: reinicia la conversación en cualquier paso.
+  // No se aplica cuando el mensaje es cancelar o reprogramar UNA CITA
+  // (eso tiene su propio flujo más abajo).
+  const isAppointmentCancelOrReschedule =
+    isCancelAppointmentIntent(normalized) || isRescheduleIntent(normalized);
+  if (
+    !isAppointmentCancelOrReschedule &&
+    CANCEL_WORDS.some((word) => containsWord(normalized, word))
+  ) {
     return idleResult(config.messages.greeting, createBotSession());
   }
 
-  const messages = config.messages;
-
   switch (session.step) {
     case 'idle': {
+      // Disponibilidad de horarios.
+      if (isAvailabilityIntent(normalized)) {
+        const todayIso = getTodayIso(context);
+        const date = extractDateFromText(text, todayIso);
+        if (date) {
+          return idleResult(
+            formatAvailabilityMessage(date, getFreeSlots(date, context.appointments)),
+            { ...session }
+          );
+        }
+        return idleResult(messages.availabilityAskDate, { step: 'askAvailabilityDate' });
+      }
+
+      // Cancelar una cita existente.
+      if (isCancelAppointmentIntent(normalized)) {
+        const upcoming = findUpcomingAppointmentsForSender(context);
+        if (upcoming.length === 0) {
+          return idleResult(messages.cancelNone, { ...session });
+        }
+        if (upcoming.length === 1) {
+          const appt = upcoming[0];
+          return idleResult(
+            fillTemplate(messages.cancelAskConfirm, {
+              mascota: appt.patientName,
+              fecha: formatDateEsShort(appt.date),
+              hora: appt.time,
+            }),
+            { step: 'cancelConfirm', appointmentId: appt.id, petName: appt.patientName }
+          );
+        }
+        return idleResult(
+          fillTemplate(messages.cancelList, { mascota: '', motivo: '', fecha: '', hora: '' }).replace(
+            '{lista}',
+            formatAppointmentList(upcoming)
+          ),
+          { step: 'cancelChoose', appointmentChoices: upcoming }
+        );
+      }
+
+      // Reprogramar una cita existente.
+      if (isRescheduleIntent(normalized)) {
+        const upcoming = findUpcomingAppointmentsForSender(context);
+        if (upcoming.length === 0) {
+          return idleResult(messages.cancelNone, { ...session });
+        }
+        if (upcoming.length === 1) {
+          const appt = upcoming[0];
+          return idleResult(
+            fillTemplate(messages.rescheduleAskDate, { mascota: appt.patientName }),
+            { step: 'rescheduleDate', appointmentId: appt.id, petName: appt.patientName }
+          );
+        }
+        return idleResult(
+          fillTemplate(messages.rescheduleList, { mascota: '', motivo: '', fecha: '', hora: '' }).replace(
+            '{lista}',
+            formatAppointmentList(upcoming)
+          ),
+          { step: 'rescheduleChoose', appointmentChoices: upcoming }
+        );
+      }
+
+      // Estado de una mascota en cirugía.
+      if (isSurgeryStatusIntent(normalized)) {
+        return idleResult(messages.surgeryAskPet, { step: 'askSurgeryPet' });
+      }
+
+      // Vacunas pendientes de una mascota.
+      if (isVaccineStatusIntent(normalized)) {
+        return idleResult(messages.vaccinesAskPet, { step: 'askVaccinePet' });
+      }
+
+      // Formas de pago.
+      if (isPaymentIntent(normalized)) {
+        return idleResult(messages.paymentMethods, { ...session });
+      }
+
+      // Información general (horarios, servicios, precios, ubicación).
       const infoReply = getInfoReply(text, config);
       if (infoReply) return idleResult(infoReply, { ...session });
+
+      // Agendar cita.
       if (BOOKING_INTENT_WORDS.some((word) => containsWord(normalized, word))) {
         return idleResult(messages.askPet, { step: 'askPet' });
       }
+
+      // Saludo.
+      if (isGreeting(normalized)) {
+        return idleResult(messages.greeting, { ...session });
+      }
+
       return idleResult(messages.fallback, { ...session });
+    }
+
+    case 'askAvailabilityDate': {
+      const todayIso = getTodayIso(context);
+      const parsed = parseBotDate(text, todayIso) || extractDateFromText(text, todayIso);
+      if (!parsed || parsed < todayIso) {
+        return idleResult(messages.availabilityAskDate, { ...session });
+      }
+      return idleResult(
+        formatAvailabilityMessage(parsed, getFreeSlots(parsed, context.appointments)),
+        createBotSession()
+      );
     }
 
     case 'askPet': {
@@ -571,6 +1034,245 @@ export function processBotMessage(
           motivo: session.reason,
           fecha: session.date,
           hora: session.time,
+        }),
+        { ...session }
+      );
+    }
+
+    case 'cancelChoose': {
+      const picked = pickAppointmentFromChoice(text, session.appointmentChoices || []);
+      if (!picked) {
+        return idleResult(
+          fillTemplate(messages.cancelList, { mascota: '', motivo: '', fecha: '', hora: '' }).replace(
+            '{lista}',
+            formatAppointmentList(session.appointmentChoices || [])
+          ),
+          { ...session }
+        );
+      }
+      return idleResult(
+        fillTemplate(messages.cancelAskConfirm, {
+          mascota: picked.patientName,
+          fecha: formatDateEsShort(picked.date),
+          hora: picked.time,
+        }),
+        { step: 'cancelConfirm', appointmentId: picked.id, petName: picked.patientName }
+      );
+    }
+
+    case 'cancelConfirm': {
+      const appt = context.appointments.find((a) => a.id === session.appointmentId);
+      if (YES_WORDS.some((word) => containsWord(normalized, word))) {
+        return {
+          reply: fillTemplate(messages.cancelDone, {
+            mascota: appt?.patientName || session.petName || '',
+            fecha: formatDateEsShort(appt?.date || ''),
+            hora: appt?.time || '',
+          }),
+          session: createBotSession(),
+          isUrgent: false,
+          matchedKeywords: [],
+          cancelledAppointmentId: session.appointmentId,
+        };
+      }
+      if (NO_WORDS.some((word) => containsWord(normalized, word))) {
+        return idleResult(messages.greeting, createBotSession());
+      }
+      return idleResult(
+        fillTemplate(messages.cancelAskConfirm, {
+          mascota: appt?.patientName || session.petName || '',
+          fecha: formatDateEsShort(appt?.date || ''),
+          hora: appt?.time || '',
+        }),
+        { ...session }
+      );
+    }
+
+    case 'rescheduleChoose': {
+      const picked = pickAppointmentFromChoice(text, session.appointmentChoices || []);
+      if (!picked) {
+        return idleResult(
+          fillTemplate(messages.rescheduleList, { mascota: '', motivo: '', fecha: '', hora: '' }).replace(
+            '{lista}',
+            formatAppointmentList(session.appointmentChoices || [])
+          ),
+          { ...session }
+        );
+      }
+      return idleResult(
+        fillTemplate(messages.rescheduleAskDate, { mascota: picked.patientName }),
+        { step: 'rescheduleDate', appointmentId: picked.id, petName: picked.patientName }
+      );
+    }
+
+    case 'rescheduleDate': {
+      const todayIso = getTodayIso(context);
+      const parsed = parseBotDate(text, todayIso);
+      if (!parsed || parsed < todayIso || isSundayIso(parsed)) {
+        return idleResult(
+          fillTemplate(messages.rescheduleAskDate, { mascota: session.petName || '' }),
+          { ...session }
+        );
+      }
+      return idleResult(messages.rescheduleAskTime, { ...session, step: 'rescheduleTime', date: parsed });
+    }
+
+    case 'rescheduleTime': {
+      const parsed = parseBotTime(text);
+      if (!parsed) return idleResult(messages.rescheduleAskTime, { ...session });
+      const minutes = timeToMinutes(parsed);
+      if (minutes < OPEN_MINUTES || minutes > CLOSE_MINUTES) {
+        return idleResult(messages.rescheduleAskTime, { ...session });
+      }
+      const others = context.appointments.filter((a) => a.id !== session.appointmentId);
+      if (!isSlotFree(session.date || '', parsed, others, 60)) {
+        const alternatives = getFreeSlots(session.date || '', others, 60)
+          .filter((slot) => slot > parsed)
+          .slice(0, 3);
+        const alternativesText =
+          alternatives.length > 0
+            ? ` Horarios libres: ${alternatives.join(', ')}.`
+            : ' No quedan horarios libres ese día; dime otro día.';
+        return idleResult(`${messages.slotBusy}${alternativesText}`, { ...session });
+      }
+      const next: BotSession = { ...session, step: 'rescheduleConfirm', time: parsed };
+      return idleResult(
+        fillTemplate(messages.rescheduleConfirm, {
+          mascota: session.petName,
+          fecha: formatDateEsShort(session.date || ''),
+          hora: parsed,
+        }),
+        next
+      );
+    }
+
+    case 'rescheduleConfirm': {
+      if (YES_WORDS.some((word) => containsWord(normalized, word))) {
+        const appt = context.appointments.find((a) => a.id === session.appointmentId);
+        return {
+          reply: fillTemplate(messages.rescheduleDone, {
+            mascota: appt?.patientName || session.petName || '',
+            fecha: formatDateEsShort(session.date || ''),
+            hora: session.time || '',
+          }),
+          session: createBotSession(),
+          isUrgent: false,
+          matchedKeywords: [],
+          rescheduledAppointment: {
+            id: session.appointmentId || '',
+            date: session.date || '',
+            time: session.time || '',
+          },
+        };
+      }
+      if (NO_WORDS.some((word) => containsWord(normalized, word))) {
+        return idleResult(messages.rescheduleAskTime, {
+          ...session,
+          step: 'rescheduleTime',
+          time: undefined,
+        });
+      }
+      return idleResult(
+        fillTemplate(messages.rescheduleConfirm, {
+          mascota: session.petName,
+          fecha: formatDateEsShort(session.date || ''),
+          hora: session.time || '',
+        }),
+        { ...session }
+      );
+    }
+
+    case 'askSurgeryPet': {
+      const petName = text.trim();
+      const patient = findPatientByName(context.patients, petName);
+      if (!patient) {
+        return idleResult(fillTemplate(messages.surgeryUnknown, { mascota: petName }), { ...session });
+      }
+      return idleResult(buildSurgeryStatusReply(patient), createBotSession());
+    }
+
+    case 'askVaccinePet': {
+      const petName = text.trim();
+      const patient = findPatientByName(context.patients, petName);
+      if (!patient) {
+        return idleResult(fillTemplate(messages.vaccinesUnknown, { mascota: petName }), { ...session });
+      }
+      return idleResult(buildVaccineStatusReply(patient, context), createBotSession());
+    }
+
+    case 'reminderRescheduleDate': {
+      const todayIso = getTodayIso(context);
+      const parsed = parseBotDate(text, todayIso);
+      if (!parsed || parsed < todayIso || isSundayIso(parsed)) {
+        return idleResult(messages.reminderRescheduleAskDate, { ...session });
+      }
+      return idleResult(messages.rescheduleAskTime, {
+        ...session,
+        step: 'reminderRescheduleTime',
+        date: parsed,
+      });
+    }
+
+    case 'reminderRescheduleTime': {
+      const parsed = parseBotTime(text);
+      if (!parsed) return idleResult(messages.rescheduleAskTime, { ...session });
+      const minutes = timeToMinutes(parsed);
+      if (minutes < OPEN_MINUTES || minutes > CLOSE_MINUTES) {
+        return idleResult(messages.rescheduleAskTime, { ...session });
+      }
+      const others = context.appointments.filter((a) => a.id !== session.appointmentId);
+      if (!isSlotFree(session.date || '', parsed, others, 60)) {
+        const alternatives = getFreeSlots(session.date || '', others, 60)
+          .filter((slot) => slot > parsed)
+          .slice(0, 3);
+        const alternativesText =
+          alternatives.length > 0
+            ? ` Horarios libres: ${alternatives.join(', ')}.`
+            : ' No quedan horarios libres ese día; dime otro día.';
+        return idleResult(`${messages.slotBusy}${alternativesText}`, { ...session });
+      }
+      const next: BotSession = { ...session, step: 'reminderRescheduleConfirm', time: parsed };
+      return idleResult(
+        fillTemplate(messages.rescheduleConfirm, {
+          mascota: session.petName,
+          fecha: formatDateEsShort(session.date || ''),
+          hora: parsed,
+        }),
+        next
+      );
+    }
+
+    case 'reminderRescheduleConfirm': {
+      if (YES_WORDS.some((word) => containsWord(normalized, word))) {
+        return {
+          reply: fillTemplate(messages.rescheduleDone, {
+            mascota: session.petName || '',
+            fecha: formatDateEsShort(session.date || ''),
+            hora: session.time || '',
+          }),
+          session: createBotSession(),
+          isUrgent: false,
+          matchedKeywords: [],
+          rescheduledAppointment: {
+            id: session.appointmentId || '',
+            date: session.date || '',
+            time: session.time || '',
+          },
+          reminderAction: 'reagendar',
+        };
+      }
+      if (NO_WORDS.some((word) => containsWord(normalized, word))) {
+        return idleResult(messages.rescheduleAskTime, {
+          ...session,
+          step: 'reminderRescheduleTime',
+          time: undefined,
+        });
+      }
+      return idleResult(
+        fillTemplate(messages.rescheduleConfirm, {
+          mascota: session.petName,
+          fecha: formatDateEsShort(session.date || ''),
+          hora: session.time || '',
         }),
         { ...session }
       );

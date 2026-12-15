@@ -99,45 +99,61 @@ function roleLabelFor(role: 'Administrador' | 'Veterinario' | 'Recepcion'): stri
       : 'Recepción';
 }
 
-export async function authenticateUser(email: string, pass: string): Promise<UserSession | null> {
-  const cleanEmail = (email || '').trim();
+export async function authenticateUser(login: string, pass: string): Promise<UserSession | null> {
+  const cleanLogin = (login || '').trim();
   const cleanPass = (pass || '').trim();
 
-  if (!cleanEmail || !cleanPass) return null;
+  if (!cleanLogin || !cleanPass) return null;
 
-  // 1) Usuarios locales gestionados en la app (incluye las 3 cuentas demo
-  // sembradas). Si el usuario existe en el almacén local, solo vale su
-  // contraseña guardada (con hash): así cambiar o restablecer la contraseña
-  // en la sección Usuarios sí tiene efecto y el fallback demo no lo anula.
+  const isEmailLogin = cleanLogin.includes('@');
+
+  // 1) Usuarios locales gestionados en la app (incluye las 3 cuentas
+  // sembradas). Se busca por nombre de usuario o por correo: el login de
+  // la pantalla solo pide el USUARIO, y el correo solo se usa por dentro
+  // para resolver la cuenta de Supabase Auth cuando hace falta.
+  // Si el usuario existe en el almacén local, primero vale su contraseña
+  // guardada (con hash): así cambiar o restablecer la contraseña en la
+  // sección Usuarios sí tiene efecto y el fallback demo no lo anula.
   // Si el demo está desactivado (VITE_DEMO_LOGIN=false) y aún no hay
   // almacén local, se salta este paso y se va directo a Supabase Auth.
+  let localUser: ReturnType<typeof findLocalUserByLogin> = null;
   try {
     if (DEMO_LOGIN_ENABLED || hasLocalUsersStore()) {
       if (!hasLocalUsersStore()) {
         await ensureSeededUsers();
       }
-      const localUser = findLocalUserByLogin(cleanEmail);
-      if (localUser) {
-        if (!localUser.isActive) return null;
-        const ok = await verifyPassword(cleanPass, localUser.passwordHash);
-        if (!ok) return null;
-        return {
-          username: localUser.email,
-          name: localUser.name,
-          role: localUser.role,
-          roleLabel: localUser.roleLabel
-        };
-      }
+      localUser = findLocalUserByLogin(cleanLogin);
     }
   } catch {
     // Si el almacén local falla, se sigue con el fallback demo y Supabase.
   }
 
-  // 2) Cuentas demo locales (funcionan sin Supabase).
-  const demo = findDemoUser(cleanEmail, cleanPass);
+  if (localUser) {
+    if (localUser.isActive) {
+      const ok = await verifyPassword(cleanPass, localUser.passwordHash);
+      if (ok) {
+        return {
+          username: localUser.username,
+          name: localUser.name,
+          role: localUser.role,
+          roleLabel: localUser.roleLabel
+        };
+      }
+      // La contraseña local no coincide: la cuenta de Supabase Auth del
+      // mismo usuario puede tener otra contraseña; se intenta con su
+      // correo interno (nunca se muestra en la pantalla de acceso).
+      const viaSupabase = await trySupabaseAuth(localUser.email, cleanPass);
+      if (viaSupabase) return viaSupabase;
+    }
+    return null;
+  }
+
+  // 2) Cuentas demo locales (funcionan sin Supabase). Se acepta el
+  // nombre de usuario o el correo, pero la pantalla solo pide el usuario.
+  const demo = findDemoUser(cleanLogin, cleanPass);
   if (demo) {
     return {
-      username: demo.email,
+      username: demo.username,
       name: demo.name,
       role: demo.role,
       roleLabel: demo.roleLabel
@@ -145,11 +161,18 @@ export async function authenticateUser(email: string, pass: string): Promise<Use
   }
 
   // 3) Autenticación con Supabase Auth cuando está configurado (o mockeado
-  // en tests). Sin Supabase, el cliente placeholder rechaza y se devuelve null.
+  // en tests). Solo tiene sentido con un correo; con un nombre de usuario
+  // sin cuenta local no hay correo al que resolver. Sin Supabase, el
+  // cliente placeholder rechaza y se devuelve null.
+  if (!isEmailLogin) return null;
+  return trySupabaseAuth(cleanLogin, cleanPass);
+}
+
+async function trySupabaseAuth(email: string, pass: string): Promise<UserSession | null> {
   try {
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password: cleanPass
+      email,
+      password: pass
     });
 
     if (error || !data?.user) {
@@ -157,17 +180,21 @@ export async function authenticateUser(email: string, pass: string): Promise<Use
     }
 
     const metadata = data.user.user_metadata || {};
-    const role = roleFromMetadata(metadata, cleanEmail);
+    const role = roleFromMetadata(metadata, email);
     const roleLabel =
       (metadata.roleLabel as string) || roleLabelFor(role);
+    // Si el usuario existe en el almacén local, la sesión usa su nombre
+    // de usuario; si no, el correo de la cuenta.
+    const localUser = findLocalUserByLogin(email);
 
     return {
-      username: data.user.email || cleanEmail,
+      username: localUser?.username || data.user.email || email,
       name:
         (metadata.full_name as string) ||
         (metadata.nombre as string) ||
         (metadata.name as string) ||
-        cleanEmail,
+        localUser?.name ||
+        email,
       role,
       roleLabel
     };

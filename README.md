@@ -29,16 +29,19 @@ solo en facturas.
 ## Acceso demo (sin backend)
 
 La app funciona sin configurar nada, con datos ficticios de demostración.
-Usuarios demo, contraseña **`SaludAnimal123`**:
+El acceso es **solo con usuario y contraseña** (sin correo): los usuarios
+demo son `carlos`, `luis` y `veterinario`, contraseña **`SaludAnimal123`**:
 
 | Usuario | Rol |
 |---|---|
-| Carlos (`carlos@salud-animal.mx`) | Administrador (todo, incluido Finanzas) |
-| Luis (`luis@salud-animal.mx`) | Recepción (pacientes, peluquería, inventario, cobros, finanzas, WhatsApp, proveedores) |
-| Veterinario (`veterinario@salud-animal.mx`) | Veterinario (pacientes, clínica, cobros, WhatsApp) |
+| carlos | Administrador (todo, incluido Finanzas) |
+| luis | Recepción (pacientes, peluquería, inventario, cobros, finanzas, WhatsApp, proveedores) |
+| veterinario | Veterinario (pacientes, clínica, cobros, WhatsApp) |
 
-Para uso real, desactiva el demo con `VITE_DEMO_LOGIN=false` y conecta
-Supabase Auth (abajo).
+El correo (`carlos@salud-animal.mx`, etc.) sigue existiendo por dentro para
+resolver la cuenta de Supabase Auth, pero **nunca se pide ni se muestra en
+la pantalla de acceso**. Para uso real, desactiva el demo con
+`VITE_DEMO_LOGIN=false` y conecta Supabase Auth (abajo).
 
 ## Cómo correrlo
 
@@ -114,8 +117,43 @@ quedaron fuera del repositorio. Tampoco se suben los `.env` ni `dist/`.
   `web.whatsapp.com` **no se puede incrustar** en la app (WhatsApp lo bloquea),
   por eso la bandeja es propia y no un iframe de WhatsApp Web.
 - **Bot de reglas en el cliente:** `whatsappBotService` responde
-  automáticamente (saludos, agendar cita, urgencias) mientras la app está
-  abierta. Cuando la app está cerrada, el bot no responde.
+  automáticamente mientras la app está abierta. Intenciones: saludo,
+  precios, servicios, horarios, ubicación, formas de pago (efectivo,
+  tarjeta, transferencia, terminal de Mercado Pago), disponibilidad de
+  horarios, agendar cita, cancelar cita, reprogramar cita, estado de una
+  mascota en cirugía, vacunas pendientes y respuestas a recordatorios
+  (CONFIRMAR / CANCELAR / REAGENDAR). Cuando la app está cerrada, el bot
+  no responde.
+- **Simulador del bot:** en el módulo **WhatsApp → Simulador del bot** se
+  pueden correr 9 conversaciones simuladas completas (saludo y precios,
+  agendar cita, consultar disponibilidad, urgencia, cancelar, reprogramar,
+  mascota en cirugía, vacunas pendientes y responder a un recordatorio),
+  además de un chat libre para escribir como cliente. Si una simulación
+  agenda una cita, se puede crear de verdad en la agenda.
+- **Disponibilidad y anti-doble-reserva:** el bot consulta los huecos
+  libres del día (lunes a sábado 08:00–19:00, consultas de 60 minutos) y
+  agenda en `salud_animal_turnos_clinica`. La agenda de la página también
+  verifica el horario antes de guardar: si está ocupado, avisa y no crea
+  la cita.
+- **Recordatorios 2 horas antes:** el motor (`reminderService`) revisa al
+  abrir la app y cada 5 minutos las citas de las próximas 2 horas y genera
+  el mensaje al tutor con las opciones CONFIRMAR / CANCELAR / REAGENDAR;
+  el bot entiende esas respuestas y actualiza la cita. Los mensajes quedan
+  en la **bandeja de salida** (vista **WhatsApp → Recordatorios**), con su
+  estado (pendiente / enviado / fallido). Si Evolution está configurado se
+  envían solos; si no, se pueden copiar o abrir en WhatsApp (wa.me).
+- **Estado de cirugía:** en la ficha del paciente, el veterinario o el
+  administrador cambian el estado (En espera → En cirugía → En
+  recuperación → Alta) y el sistema avisa al tutor por WhatsApp con el
+  nuevo estado. El bot también responde "¿cómo está mi mascota?" con el
+  estado actual.
+- **Vacunas y desparasitación por especie y raza:** el esquema
+  (`vaccineScheduleService`) compara las dosis registradas con el esquema
+  de perro/gato (vacunas por edad e intervalos anuales, desparasitación
+  cada 3 meses en adultos) y muestra el semáforo por paciente (Al día /
+  Próximo / Vencido / Faltante) en **Pacientes → Control de vacunas**, con
+  notas de raza (MDR1: sensibilidad a ivermectina; braquicefálicos: riesgo
+  anestésico) y botón para enviar el recordatorio por WhatsApp.
 - **Sincronización en ambos sentidos:**
   - **WhatsApp → Agenda:** cuando el bot completa una reserva, `App.tsx`
     crea la cita en la Agenda (`handleBotBookingComplete`) con origen
@@ -164,14 +202,20 @@ Pasos:
 
 ### Pendientes
 
-- **Bot 24/7:** requiere un servidor Evolution corriendo de forma permanente
-  y un webhook apuntando a un endpoint que use
+- **Bot 24/7 y recordatorios 24/7:** requieren un servidor Evolution
+  corriendo de forma permanente y un webhook apuntando a un endpoint que use
   `parseEvolutionWebhookMessage` para procesar los mensajes entrantes. El
-  hospedaje de ese servidor lo decide Edgar.
+  hospedaje de ese servidor lo decide Edgar. Mientras tanto, el bot y los
+  recordatorios solo funcionan con la app abierta, y los mensajes quedan en
+  la bandeja de salida listos para enviar.
 - **La app no envía mensajes si Evolution no está configurado:** sin
   `VITE_EVOLUTION_API_URL` y `VITE_EVOLUTION_API_KEY`, las notificaciones de
-  cambio de cita se omiten en silencio (no bloquean la Agenda ni lanzan
-  errores).
-- El origen (`source`) y el teléfono de WhatsApp (`whatsappPhone`) de las
-  citas viven por ahora solo en la app: la tabla de Supabase
-  `salud_animal_turnos_clinica` no tiene columnas para ellos todavía.
+  cambio de cita se guardan en la bandeja de salida como pendientes (no
+  bloquean la Agenda ni lanzan errores).
+- **Migración 0004 pendiente de aplicar:** el archivo
+  `docs/migracion-0004-bot-agenda-recordatorios.sql` agrega a Supabase las
+  columnas `source`, `whatsapp_phone` y `reminder_sent_at` en
+  `salud_animal_turnos_clinica`, y `surgery_status` /
+  `surgery_status_updated_at` en `salud_animal_pacientes`, además de
+  actualizar la vista de turnos. Se aplica a mano en el SQL Editor del
+  proyecto "nextli". Hasta que se aplique, esos datos viven solo en la app.
