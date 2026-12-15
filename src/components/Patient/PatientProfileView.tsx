@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { PrivateFileLink } from '../Common/PrivateFileLink';
 import html2pdf from 'html2pdf.js';
 import { Patient, ClinicalNote, VaccineDosis, Species, Sex, PatientRequiredVaccine, VaccineCatalogItem, MedicalAppointment, GroomingAppointment, SurgeryStatus } from '../../domain/types';
 import { filterPatients, calculateWeightTrend, updatePatientRecord, toggleAlertItem } from '../../domain/services/patientService';
@@ -875,16 +876,10 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                                 <span>Ver receta PDF</span>
                               </button>
                               {note.prescriptionUrl && (
-                                <a
-                                  href={note.prescriptionUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#E8F5E9] text-[#27AE60] hover:bg-[#C8E6C9] border border-[#27AE60]/30 transition-colors cursor-pointer"
-                                  title="Descargar comprobante de receta"
-                                >
+                                <PrivateFileLink value={note.prescriptionUrl} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#E8F5E9] text-[#27AE60] hover:bg-[#C8E6C9] border border-[#27AE60]/30 transition-colors cursor-pointer" title="Descargar comprobante de receta">
                                   <span className="material-symbols-outlined text-[14px]">download</span>
                                   <span>Adjunto</span>
-                                </a>
+                                </PrivateFileLink>
                               )}
                             </div>
                           </div>
@@ -898,17 +893,16 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                           {note.attachments.map((att, idx) => {
                             const url = note.attachmentUrls && note.attachmentUrls[idx];
                             return url ? (
-                              <a
+                              <PrivateFileLink
                                 key={idx}
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                                value={url}
+                                downloadName={att}
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#E8F5E9] text-[#27AE60] hover:bg-[#C8E6C9] border border-[#27AE60]/30 transition-colors cursor-pointer"
                                 title={`Ver/Descargar ${att}`}
                               >
                                 <span className="material-symbols-outlined text-[12px]">download</span>
                                 <span className="truncate max-w-[140px] font-semibold">{att}</span>
-                              </a>
+                              </PrivateFileLink>
                             ) : (
                               <span key={idx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
                                 <span className="material-symbols-outlined text-[12px]">attach_file</span>

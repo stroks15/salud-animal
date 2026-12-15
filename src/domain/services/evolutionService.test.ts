@@ -8,6 +8,7 @@ describe('evolutionService', () => {
     vi.stubEnv('VITE_EVOLUTION_API_URL', 'https://evolution.ejemplo.test');
     vi.stubEnv('VITE_EVOLUTION_API_KEY', 'test-api-key');
     vi.stubEnv('VITE_EVOLUTION_INSTANCE', 'Salud Animal');
+    vi.stubEnv('VITE_WHATSAPP_SERVER_BOT_ENABLED', 'false');
   });
 
   afterEach(() => {
@@ -128,5 +129,27 @@ describe('evolutionService', () => {
     expect(result[1].key.id).toBe('msg-common');
     expect(result[2].key.id).toBe('msg-phone-1');
   });
-});
 
+  it('has no real default credentials when environment is empty', () => {
+    vi.stubEnv('VITE_EVOLUTION_API_URL', '');
+    vi.stubEnv('VITE_EVOLUTION_API_KEY', '');
+    vi.stubEnv('VITE_EVOLUTION_INSTANCE', '');
+    const config = evolutionService.getConfig();
+    expect(config.apiUrl).toBe('');
+    expect(config.apiKey).toBe('');
+    expect(config.instance).toBe('');
+    expect(config.configured).toBe(false);
+  });
+
+  it('does not send from browser when server bot is enabled', async () => {
+    vi.stubEnv('VITE_WHATSAPP_SERVER_BOT_ENABLED', 'true');
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy;
+
+    expect(evolutionService.getConfig().configured).toBe(false);
+    await expect(evolutionService.sendTextMessage('525579580706', 'Hola')).rejects.toThrow(
+      'bot de WhatsApp está en servidor'
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});

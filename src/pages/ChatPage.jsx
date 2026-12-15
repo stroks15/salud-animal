@@ -376,7 +376,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
   // 1. Verificar Estado de Conexión
   const checkConnection = useCallback(async () => {
-    if (!config.apiUrl || !config.apiKey) {
+    if (!config.configured) {
       setConnectionState('close');
       sessionStorage.setItem('whatsapp_conn_state', 'close');
       return;
@@ -401,7 +401,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     } finally {
       setIsLoadingState(false);
     }
-  }, [config.apiUrl, config.apiKey]);
+  }, [config.configured]);
 
   useEffect(() => {
     checkConnection();
@@ -411,7 +411,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
   // 2. Cargar Chats Reales de la API únicamente cuando la conexión está abierta
   const loadChats = useCallback(async () => {
-    if (connectionState !== 'open' || !config.apiUrl || !config.apiKey || !config.instance) {
+    if (connectionState !== 'open' || !config.configured) {
       setChats([]);
       setSelectedChat(null);
       setMessages([]);
@@ -428,7 +428,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     } finally {
       setIsLoadingChats(false);
     }
-  }, [config.apiUrl, config.apiKey, config.instance, connectionState]);
+  }, [config.configured, connectionState]);
 
   useEffect(() => {
     loadChats();
@@ -442,7 +442,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
   // 3. Cargar Mensajes del Chat Seleccionado
   const loadMessagesForChat = useCallback(async (remoteJid, altJid = null) => {
-    if (!remoteJid || connectionState !== 'open' || !config.apiUrl || !config.apiKey || !config.instance) {
+    if (!remoteJid || connectionState !== 'open' || !config.configured) {
       setMessages([]);
       return;
     }
@@ -457,7 +457,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     } catch (err) {
       console.warn('Error fetching messages:', err);
     }
-  }, [config.apiUrl, config.apiKey, config.instance, connectionState]);
+  }, [config.configured, connectionState]);
 
   const getJidsForChat = useCallback((chat) => {
     if (!chat) return { primaryJid: null, altJid: null };
@@ -519,7 +519,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     // responder también aquí duplicaría mensajes y citas.
     if (import.meta.env.VITE_WHATSAPP_SERVER_BOT_ENABLED === 'true') return;
     if (!botConfig?.enabled) return;
-    if (connectionState !== 'open' || !config.apiUrl || !config.apiKey) return;
+    if (connectionState !== 'open' || !config.configured) return;
     const unreadChats = chats.filter(c => (c.unreadCount || 0) > 0).slice(0, 5);
     if (unreadChats.length === 0) return;
 
@@ -637,7 +637,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     } finally {
       botProcessingRef.current = false;
     }
-  }, [botConfig, chats, config.apiUrl, config.apiKey, connectionState, getJidsForChat, markChatUrgent, medicalAppointments, patientsList, vaccineDoses, onBotBookingComplete, onBotUrgentDetected, onBotAppointmentUpdate]);
+  }, [botConfig, chats, config.configured, connectionState, getJidsForChat, markChatUrgent, medicalAppointments, patientsList, vaccineDoses, onBotBookingComplete, onBotUrgentDetected, onBotAppointmentUpdate]);
 
   // Ref con la última versión del motor del bot: los intervalos de polling
   // existentes lo invocan sin reiniciarse cuando cambia su identidad.
@@ -767,7 +767,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
     setMessages(prev => [...prev, tempMsg]);
 
     try {
-      if (config.apiUrl && config.apiKey) {
+      if (config.configured) {
         await evolutionService.sendTextMessage(targetToSend, textToSend);
         loadMessagesForChat(primaryJid, altJid);
       }
@@ -812,7 +812,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
             const targetToSend = primaryJid.endsWith('@g.us') ? primaryJid : (cleanNumber || primaryJid);
             try {
               setIsSending(true);
-              if (config.apiUrl && config.apiKey) {
+              if (config.configured) {
                 await evolutionService.sendAudioMessage(targetToSend, base64Audio);
                 loadMessagesForChat(primaryJid, altJid);
               }
@@ -878,7 +878,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
 
       try {
         setIsSending(true);
-        if (config.apiUrl && config.apiKey) {
+        if (config.configured) {
           await evolutionService.sendMediaMessage(targetToSend, base64Media, mediatype, file.name, file.name);
           loadMessagesForChat(primaryJid, altJid);
         }
@@ -1005,6 +1005,24 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
         </div>
       </header>
 
+      {!config.configured && (
+        <div className="bg-amber-50 border-b border-amber-200 px-6 py-3 text-sm text-amber-900 flex flex-wrap items-center gap-2">
+          <span>
+            {config.serverBotEnabled
+              ? 'El bot de WhatsApp está en servidor: esta pantalla no envía mensajes ni necesita la clave de Evolution.'
+              : 'WhatsApp en navegador no está configurado: faltan las variables de Evolution para desarrollo.'}
+          </span>
+          <a
+            className="font-semibold text-emerald-700 underline"
+            href="https://wa.me/525579580706"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Abrir WhatsApp de la clínica
+          </a>
+        </div>
+      )}
+
       {/* --------------------------------------------------------------------- */}
       {/* CUERPO PRINCIPAL */}
       {/* --------------------------------------------------------------------- */}
@@ -1063,7 +1081,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                   <div className="mt-8 flex flex-col items-start gap-3.5">
                     <button
                       onClick={() => handleGenerateQr(false)}
-                      disabled={isLoadingQr}
+                      disabled={isLoadingQr || !config.configured}
                       className="w-full sm:w-72 md:w-80 py-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-2xl text-sm md:text-base font-semibold transition-all cursor-pointer flex items-center justify-center gap-3 shadow-lg hover:shadow-xl hover:scale-[1.01] active:scale-100 disabled:opacity-50"
                     >
                       <RefreshCw className={`w-5 h-5 ${isLoadingQr ? 'animate-spin' : ''}`} />

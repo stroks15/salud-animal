@@ -43,14 +43,14 @@ export const MAESTRO_USERNAME = 'Dexterh4ck';
 
 /**
  * ¿Es la cuenta del usuario maestro? La comparación no distingue
- * mayúsculas/minúsculas y acepta el correo interno que forma el login
- * usuario+contraseña (`usuario@usuarios.saludanimal.app`).
+ * mayúsculas/minúsculas y acepta el usuario corto o su correo real
+ * registrado (`dexterh4ck@gmail.com`, no el dominio interno).
  */
 export function isMasterUsername(login: string | undefined | null): boolean {
   if (!login) return false;
   const limpio = login.trim().toLowerCase();
   return limpio === MAESTRO_USERNAME.toLowerCase() ||
-    limpio === `${MAESTRO_USERNAME.toLowerCase()}@usuarios.saludanimal.app`;
+    limpio === 'dexterh4ck@gmail.com';
 }
 
 /**

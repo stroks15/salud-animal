@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import html2pdf from 'html2pdf.js';
 import { Patient } from '../../domain/types';
 import { formatDate } from '../../utils/dateUtils';
@@ -36,6 +36,16 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
   recomendaciones,
   proximaCita
 }) => {
+  const autoPrintDone = useRef(false);
+  useEffect(() => {
+    if (isOpen && autoPrint && !autoPrintDone.current) {
+      autoPrintDone.current = true;
+      const timer = setTimeout(() => handleDownloadPDF(), 350);
+      return () => clearTimeout(timer);
+    }
+    if (!isOpen) autoPrintDone.current = false;
+  }, [isOpen, autoPrint]);
+
   if (!isOpen) return null;
 
   const dateFormatted = dateStr ? formatDate(dateStr) : formatDate(new Date());

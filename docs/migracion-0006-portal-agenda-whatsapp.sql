@@ -19,7 +19,7 @@
 --     RLS; 10 tablas con políticas ALL permisivas sa_all_*; bucket
 --     veterinaria-archivos público con políticas anon.
 --   · Roles SOLO desde app_metadata.role:
---     admin | administrador | master | veterinario | recepcion | staff.
+--     maestro | admin | administrador | master | veterinario | recepcion | staff.
 --     NUNCA user_metadata (lo edita el propio usuario).
 --
 -- Reglas de negocio implementadas:
@@ -96,7 +96,7 @@ STABLE
 SET search_path = public, extensions, pg_temp
 AS $$
   SELECT public.salud_animal_rol_actual()
-         IN ('admin', 'administrador', 'master', 'veterinario', 'recepcion', 'staff')
+         IN ('maestro', 'admin', 'administrador', 'master', 'veterinario', 'recepcion', 'staff')
 $$;
 
 CREATE OR REPLACE FUNCTION public.salud_animal_es_admin()
@@ -105,7 +105,7 @@ LANGUAGE sql
 STABLE
 SET search_path = public, extensions, pg_temp
 AS $$
-  SELECT public.salud_animal_rol_actual() IN ('admin', 'administrador', 'master')
+  SELECT public.salud_animal_rol_actual() IN ('maestro', 'admin', 'administrador', 'master')
 $$;
 
 -- Normaliza teléfono MX a 10 dígitos: quita no-dígitos y prefijos 52 / 521.
@@ -2916,7 +2916,15 @@ BEGIN
     ON CONFLICT (id) DO UPDATE SET public = false
   $sql$;
 
-  EXECUTE 'ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY';
+  -- En Supabase storage.objects pertenece a otro rol y RLS ya viene activo;
+  -- no intentar ALTER TABLE (falla con 42501 must be owner). Solo verificar.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'storage' AND c.relname = 'objects' AND c.relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'MIGRACION_0006: storage.objects sin RLS; activar desde Supabase antes de continuar.';
+  END IF;
 
   FOR p IN
     SELECT policyname
@@ -3112,7 +3120,7 @@ COMMIT;
 --         WHERE pg_depend.refobjid = 'public.vw_turnos'::regclass
 --           AND dependent_view.relname <> 'vw_turnos';
 --   [ ] Confirmar que TODO el personal tiene app_metadata.role válido
---       (admin/administrador/master/veterinario/recepcion/staff). Sin rol,
+--       (maestro/admin/administrador/master/veterinario/recepcion/staff). Sin rol,
 --       la sesión authenticated pierde acceso a salud_animal_*.
 --       Asignar rol es tarea de dashboard/service_role, p. ej. (NO ejecutar
 --       a ciegas; sustituir el UUID y el rol):

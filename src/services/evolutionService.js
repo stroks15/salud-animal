@@ -4,13 +4,23 @@
 // Sin credenciales por defecto: se configuran solo por variables de entorno (ver .env.example)
 const DEFAULT_API_URL = '';
 const DEFAULT_API_KEY = '';
-const DEFAULT_INSTANCE = 'Salud Animal';
+const DEFAULT_INSTANCE = '';
 
-const getEnv = () => ({
-  apiUrl: import.meta.env.VITE_EVOLUTION_API_URL || DEFAULT_API_URL,
-  apiKey: import.meta.env.VITE_EVOLUTION_API_KEY || DEFAULT_API_KEY,
-  instance: import.meta.env.VITE_EVOLUTION_INSTANCE || DEFAULT_INSTANCE,
-});
+const getEnv = () => {
+  const serverBotEnabled = import.meta.env.VITE_WHATSAPP_SERVER_BOT_ENABLED === 'true';
+  const apiUrl = import.meta.env.VITE_EVOLUTION_API_URL || DEFAULT_API_URL;
+  const apiKey = import.meta.env.VITE_EVOLUTION_API_KEY || DEFAULT_API_KEY;
+  const instance = import.meta.env.VITE_EVOLUTION_INSTANCE || DEFAULT_INSTANCE;
+  return {
+    apiUrl,
+    apiKey,
+    instance,
+    serverBotEnabled,
+    // Con bot en servidor, el navegador no debe usar ni necesitar la clave
+    // de Evolution: la mensajería real vive en Edge Functions.
+    configured: !serverBotEnabled && Boolean(apiUrl && apiKey && instance),
+  };
+};
 
 function safeStringifyError(errorJson, errorText, status, statusText) {
   if (!errorJson) return errorText || `Error ${status}: ${statusText}`;
@@ -39,7 +49,10 @@ function safeStringifyError(errorJson, errorText, status, statusText) {
 }
 
 async function apiRequest(method, path, body = null) {
-  const { apiUrl, apiKey } = getEnv();
+  const { apiUrl, apiKey, serverBotEnabled } = getEnv();
+  if (serverBotEnabled) {
+    throw new Error('El bot de WhatsApp está en servidor; el navegador no envía mensajes por Evolution.');
+  }
   if (!apiUrl || !apiKey) {
     throw new Error('Faltan configurar las credenciales del servidor de mensajería.');
   }
@@ -83,7 +96,7 @@ async function getInstanceName() {
     console.warn('Error resolviendo instancia activa:', err);
   }
 
-  resolvedInstanceName = instance || 'Salud Animal';
+  resolvedInstanceName = instance || '';
   return resolvedInstanceName;
 }
 
