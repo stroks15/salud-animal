@@ -6,6 +6,7 @@ import { formatDate } from '../../utils/dateUtils';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
 import { calculateEndTime } from '../../domain/services/agendaService';
+import { isSlotFree } from '../../domain/services/availabilityService';
 import { agregarCargoACuenta, cargoAutomaticoConsulta, crearCuentaPos } from '../../domain/services/posService';
 import { esUuidValido, insertarCargoPos, insertarCuentaPos, obtenerConceptosPos } from '../../domain/services/posSupabase';
 import { avisar, datosDeEjemploActivos } from '../../domain/services/avisos';
@@ -45,6 +46,8 @@ interface NewConsultationViewProps {
   currentVetName?: string;
   appointmentId?: string;
   initialReason?: string;
+  medicalAppointments?: MedicalAppointment[];
+  onAppointmentCreated?: (cita: MedicalAppointment) => void;
 }
 
 export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
@@ -54,7 +57,9 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
   onSaveConsultation,
   currentVetName = 'Veterinaria',
   appointmentId,
-  initialReason
+  initialReason,
+  medicalAppointments = [],
+  onAppointmentCreated
 }) => {
   const [targetPatientId, setTargetPatientId] = useState<string>(selectedPatient.id);
   const [vetName, setVetName] = useState(currentVetName || 'Veterinaria');
@@ -236,6 +241,13 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
     // para vincularla con proxima_cita_id (migración 0005). Si no se
     // puede crear, la consulta se guarda igual, sin vínculo.
     let proximaCitaId: string | undefined;
+    if (proximaCita && !isSlotFree(proximaCita.date, proximaCita.time, medicalAppointments, 60)) {
+      setIsUploading(false);
+      avisar.error(
+        'La próxima cita choca con otra cita o está fuera del horario Lun–Sáb 08:00–19:00 (último inicio 18:00). Elige otro horario; la consulta aún no se guardó.'
+      );
+      return;
+    }
     if (proximaCita) {
       const citaId = `app-${Date.now()}`;
       const nuevaCita: MedicalAppointment = {
@@ -258,6 +270,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
         // proxima_cita_id es FK uuid a turnos_clinica: se guarda el
         // uuid real que generó la base, nunca el id local 'app-...'.
         proximaCitaId = resCita.id;
+        onAppointmentCreated?.({ ...nuevaCita, id: resCita.id });
       } else {
         avisar.error('La próxima cita no se pudo crear en la agenda. La consulta se guardará sin vínculo de seguimiento.');
       }

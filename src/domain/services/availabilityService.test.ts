@@ -84,4 +84,10 @@ describe('availabilityService', () => {
     expect(formatAvailabilityMessage(sunday, [])).toContain('domingo');
     expect(formatAvailabilityMessage(monday, [])).toContain('no tenemos horarios libres');
   });
+  it('reagendar excluyendo la propia cita no choca consigo misma, pero sí con otra', () => {
+    const otra = { ...makeAppt(monday, '12:00', '13:00'), id: 'app-otra' };
+    expect(isSlotFree(monday, '10:00', [otra], 60)).toBe(true);
+    expect(isSlotFree(monday, '12:00', [otra], 60)).toBe(false);
+    expect(isSlotFree(monday, '18:00', [otra], 60)).toBe(true);
+  });
 });

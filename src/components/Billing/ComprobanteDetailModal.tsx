@@ -1,6 +1,8 @@
 import React from 'react';
 import { TutorAccountMovement, BillReceipt, PaymentMethod } from '../../domain/types';
 import { formatDate } from '../../utils/dateUtils';
+import { openPrivateFile } from '../../domain/services/privateStorageService';
+import html2pdf from 'html2pdf.js';
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
@@ -27,21 +29,24 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
   const receipt: BillReceipt | undefined = movement.receipt;
   const payment = movement.payment;
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = () => { window.print(); };
+
+  const handleDownloadPdf = () => {
+    const element = document.getElementById('comprobante-printable');
+    if (!element) { window.print(); return; }
+    const opt = {
+      margin: [8, 8, 8, 8] as [number, number, number, number],
+      filename: `Comprobante_${receipt?.receiptNumber || movement.id}.pdf`,
+      image: { type: 'jpeg' as const, quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true, logging: false },
+      jsPDF: { unit: 'mm' as const, format: 'a4' as const, orientation: 'portrait' as const },
+    };
+    try { html2pdf().set(opt).from(element).save().catch(() => window.print()); }
+    catch { window.print(); }
   };
 
   const handleDownloadVoucher = (url: string, name?: string) => {
-    if (url.startsWith('data:')) {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = name || `Comprobante_${movement.id}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } else {
-      window.open(url, '_blank');
-    }
+    void openPrivateFile(url, name || `Comprobante_${movement.id}`);
   };
 
   const formatDocType = (docType?: string) => {
@@ -87,7 +92,7 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto flex flex-col gap-5 text-xs">
+        <div id="comprobante-printable" className="p-6 overflow-y-auto flex flex-col gap-5 text-xs bg-white">
           {/* Metadata Cards Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-surface-container-low p-4 rounded-2xl border border-outline-variant/30">
             <div>
@@ -281,6 +286,10 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
           >
             <span className="material-symbols-outlined text-[16px]">print</span>
             Imprimir
+          </button>
+          <button type="button" onClick={handleDownloadPdf} className="text-slate-700 hover:text-slate-900 hover:bg-surface-container font-semibold px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 border border-outline-variant/30">
+            <span className="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+            Descargar PDF
           </button>
 
           <button

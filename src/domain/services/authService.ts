@@ -6,11 +6,18 @@ import {
   verifyPassword
 } from './userManagementService';
 
+export type AppRole = 'maestro' | 'admin' | 'veterinario' | 'recepcion';
+
 export interface UserSession {
   username: string;
   name: string;
   role: 'Administrador' | 'Veterinario' | 'Recepcion';
   roleLabel: string;
+  /** Rol real de app_metadata; distingue maestro de admin. */
+  appRole?: AppRole;
+  isMaster?: boolean;
+  userId?: string;
+  email?: string;
 }
 
 export interface DemoCredential {
@@ -25,8 +32,32 @@ export interface DemoCredential {
 // Acceso demo de Salud Animal (Carlos = admin, Luis = recepción).
 // Es solo para probar la app sin backend. Para uso real, conecta Supabase
 // Auth y desactiva el demo con VITE_DEMO_LOGIN=false (ver README.md).
-export const DEMO_LOGIN_ENABLED =
-  (import.meta as any).env?.VITE_DEMO_LOGIN !== 'false';
+export function isDemoLoginEnabled(): boolean {
+  return import.meta.env.VITE_DEMO_LOGIN !== 'false';
+}
+
+export const DEMO_LOGIN_ENABLED = isDemoLoginEnabled();
+
+const SHORT_USERNAME_EMAILS: Record<string, string> = {
+  carlos: 'carlos@salud-animal.mx',
+  luis: 'luis@salud-animal.mx',
+  veterinario: 'veterinario@salud-animal.mx',
+  dexterh4ck: 'dexterh4ck@gmail.com'
+};
+
+const EMAIL_SHORT_USERNAMES: Record<string, string> = {
+  'carlos@salud-animal.mx': 'Carlos',
+  'luis@salud-animal.mx': 'Luis',
+  'veterinario@salud-animal.mx': 'Veterinario',
+  'dexterh4ck@gmail.com': 'Dexterh4ck'
+};
+
+export function resolveLoginEmail(login: string): string | null {
+  const clean = (login || '').trim().toLowerCase();
+  if (!clean) return null;
+  if (clean.includes('@')) return clean;
+  return SHORT_USERNAME_EMAILS[clean] || null;
+}
 
 const DEMO_USERS: DemoCredential[] = [
   {
@@ -56,7 +87,7 @@ const DEMO_USERS: DemoCredential[] = [
 ];
 
 function findDemoUser(login: string, pass: string): DemoCredential | null {
-  if (!DEMO_LOGIN_ENABLED) return null;
+  if (!isDemoLoginEnabled()) return null;
   const clean = (login || '').trim().toLowerCase();
   return (
     DEMO_USERS.find(
@@ -67,28 +98,53 @@ function findDemoUser(login: string, pass: string): DemoCredential | null {
   );
 }
 
-function roleFromMetadata(
-  metadata: Record<string, unknown>,
-  email: string
-): 'Administrador' | 'Veterinario' | 'Recepcion' {
-  const rawRole = String(metadata.role || '').toLowerCase();
-  const userPrefix = email.split('@')[0].toLowerCase();
+export function appRoleFromAppMetadata(
+  appMetadata: Record<string, unknown> | null | undefined
+): AppRole | null {
+  const rawRole = String(appMetadata?.role || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (rawRole === 'maestro') return 'maestro';
+  if (rawRole === 'admin' || rawRole === 'administrador') return 'admin';
+  if (rawRole === 'veterinario') return 'veterinario';
+  if (rawRole === 'recepcion') return 'recepcion';
+  return null;
+}
 
-  if (rawRole.includes('admin') || rawRole === 'administrador') {
-    return 'Administrador';
-  } else if (rawRole.includes('vet') || rawRole === 'veterinario') {
-    return 'Veterinario';
-  } else if (rawRole.includes('recep') || rawRole === 'recepcion') {
-    return 'Recepcion';
-  } else if (userPrefix.startsWith('admin') || userPrefix === 'admin') {
-    return 'Administrador';
-  } else if (userPrefix.startsWith('vet') || userPrefix === 'veterinario') {
-    return 'Veterinario';
-  } else if (userPrefix.startsWith('recep') || userPrefix === 'recepcion') {
-    return 'Recepcion';
-  } else {
-    return 'Administrador';
-  }
+export function roleFromAppMetadata(
+  appMetadata: Record<string, unknown> | null | undefined
+): UserSession['role'] | null {
+  const appRole = appRoleFromAppMetadata(appMetadata);
+  if (appRole === 'maestro' || appRole === 'admin') return 'Administrador';
+  if (appRole === 'veterinario') return 'Veterinario';
+  if (appRole === 'recepcion') return 'Recepcion';
+  return null;
+}
+
+export function sessionFromSupabaseUser(user: any, fallbackEmail = ''): UserSession | null {
+  if (!user) return null;
+  const appRole = appRoleFromAppMetadata(user.app_metadata || {});
+  const role = roleFromAppMetadata(user.app_metadata || {});
+  if (!role || !appRole) return null;
+  const email = String(user.email || fallbackEmail || '').trim().toLowerCase();
+  const metadata = user.user_metadata || {};
+  return {
+    username: EMAIL_SHORT_USERNAMES[email] || email,
+    name:
+      metadata.full_name ||
+      metadata.nombre ||
+      metadata.name ||
+      EMAIL_SHORT_USERNAMES[email] ||
+      email,
+    role,
+    roleLabel: appRole === 'maestro' ? 'Maestro' : roleLabelFor(role),
+    appRole,
+    isMaster: appRole === 'maestro',
+    userId: user.id ? String(user.id) : undefined,
+    email
+  };
 }
 
 function roleLabelFor(role: 'Administrador' | 'Veterinario' | 'Recepcion'): string {
@@ -105,7 +161,12 @@ export async function authenticateUser(login: string, pass: string): Promise<Use
 
   if (!cleanLogin || !cleanPass) return null;
 
-  const isEmailLogin = cleanLogin.includes('@');
+  if (!isDemoLoginEnabled()) {
+    const email = resolveLoginEmail(cleanLogin);
+    if (!email) return null;
+    return trySupabaseAuth(email, cleanPass);
+  }
+
 
   // 1) Usuarios locales gestionados en la app (incluye las 3 cuentas
   // sembradas). Se busca por nombre de usuario o por correo: el login de
@@ -118,7 +179,7 @@ export async function authenticateUser(login: string, pass: string): Promise<Use
   // almacén local, se salta este paso y se va directo a Supabase Auth.
   let localUser: ReturnType<typeof findLocalUserByLogin> = null;
   try {
-    if (DEMO_LOGIN_ENABLED || hasLocalUsersStore()) {
+    if (isDemoLoginEnabled()) {
       if (!hasLocalUsersStore()) {
         await ensureSeededUsers();
       }
@@ -141,7 +202,7 @@ export async function authenticateUser(login: string, pass: string): Promise<Use
       }
       // La contraseña local no coincide: la cuenta de Supabase Auth del
       // mismo usuario puede tener otra contraseña; se intenta con su
-      // correo interno (nunca se muestra en la pantalla de acceso).
+      // correo de su cuenta (nunca se muestra en la pantalla de acceso).
       const viaSupabase = await trySupabaseAuth(localUser.email, cleanPass);
       if (viaSupabase) return viaSupabase;
     }
@@ -160,12 +221,11 @@ export async function authenticateUser(login: string, pass: string): Promise<Use
     };
   }
 
-  // 3) Autenticación con Supabase Auth cuando está configurado (o mockeado
-  // en tests). Solo tiene sentido con un correo; con un nombre de usuario
-  // sin cuenta local no hay correo al que resolver. Sin Supabase, el
-  // cliente placeholder rechaza y se devuelve null.
-  if (!isEmailLogin) return null;
-  return trySupabaseAuth(cleanLogin, cleanPass);
+  // 3) Autenticación con Supabase Auth. El usuario corto conocido se
+  // resuelve a su correo de cuenta; también se acepta el correo completo.
+  const email = resolveLoginEmail(cleanLogin);
+  if (!email) return null;
+  return trySupabaseAuth(email, cleanPass);
 }
 
 async function trySupabaseAuth(email: string, pass: string): Promise<UserSession | null> {
@@ -175,36 +235,23 @@ async function trySupabaseAuth(email: string, pass: string): Promise<UserSession
       password: pass
     });
 
-    if (error || !data?.user) {
+    if (error || !data?.user) return null;
+
+    const session = sessionFromSupabaseUser(data.user, email);
+    if (!session) {
+      // Sin rol válido en app_metadata no hay acceso, aunque la
+      // contraseña sea correcta. Se cierra la sesión recién creada.
+      await supabase.auth.signOut().catch(() => {});
       return null;
     }
-
-    const metadata = data.user.user_metadata || {};
-    const role = roleFromMetadata(metadata, email);
-    const roleLabel =
-      (metadata.roleLabel as string) || roleLabelFor(role);
-    // Si el usuario existe en el almacén local, la sesión usa su nombre
-    // de usuario; si no, el correo de la cuenta.
-    const localUser = findLocalUserByLogin(email);
-
-    return {
-      username: localUser?.username || data.user.email || email,
-      name:
-        (metadata.full_name as string) ||
-        (metadata.nombre as string) ||
-        (metadata.name as string) ||
-        localUser?.name ||
-        email,
-      role,
-      roleLabel
-    };
-  } catch (err) {
+    return session;
+  } catch {
     return null;
   }
 }
 
 export function getDemoCredentials(): DemoCredential[] {
-  return DEMO_USERS;
+  return isDemoLoginEnabled() ? DEMO_USERS : [];
 }
 
 const STORAGE_KEY = 'salud_animal_user_session';
@@ -223,6 +270,26 @@ export function loadSavedUserSession(): UserSession | null {
     return saved ? JSON.parse(saved) : null;
   } catch (err) {
     console.warn('Error leyendo la sesión guardada:', err);
+    return null;
+  }
+}
+
+export async function restoreSavedUserSession(): Promise<UserSession | null> {
+  if (isDemoLoginEnabled()) return loadSavedUserSession();
+
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    const user = data?.session?.user;
+    const session = !error && user ? sessionFromSupabaseUser(user) : null;
+    if (!session) {
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      if (user) await supabase.auth.signOut().catch(() => {});
+      return null;
+    }
+    saveUserSession(session);
+    return session;
+  } catch {
+    try { localStorage.removeItem(STORAGE_KEY); } catch {}
     return null;
   }
 }

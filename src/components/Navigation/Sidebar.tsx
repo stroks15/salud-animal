@@ -24,6 +24,7 @@ interface SidebarProps {
   userName?: string;
   userRole?: string;
   userRoleType?: UserRoleType;
+  isMaster?: boolean;
   onLogout?: () => void;
 }
 
@@ -38,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   userName = 'Administrador',
   userRole = 'Veterinario / Admin',
   userRoleType = 'Administrador',
+  isMaster = false,
   onLogout
 }) => {
   // En mobile la sidebar es un drawer oculto por defecto: no ocupa espacio hasta que se abre.
@@ -56,7 +58,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     { id: 'proveedores', label: 'Proveedores', icon: 'local_shipping' },
   ];
 
-  const modules = allModules.filter(m => canAccessModule(userRoleType, m.id));
+  const modules = allModules.filter(m => canAccessModule(userRoleType, m.id) && (m.id !== 'usuarios' || isMaster));
 
 
   const handleLogoutClick = () => {

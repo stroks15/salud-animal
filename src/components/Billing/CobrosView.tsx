@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { PrivateFileLink } from '../Common/PrivateFileLink';
 import html2pdf from 'html2pdf.js';
 import { Patient, BillReceipt, DocumentType, PaymentMethod, BillItem, Product, ServiceCatalogItem } from '../../domain/types';
 import { AppNotificationModal } from '../Common/AppNotificationModal';
@@ -311,28 +312,15 @@ export const CobrosView: React.FC<CobrosViewProps> = ({
                       <td className="p-sm px-md text-right font-semibold text-slate-900">$ {rec.totalAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
                       <td className="p-sm px-md text-center">
                         {rec.voucherUrl ? (
-                          <a
-                            href={rec.voucherUrl}
-                            download={rec.voucherName || `Factura_${rec.receiptNumber || rec.id}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => {
-                              if (rec.voucherUrl?.startsWith('data:')) {
-                                e.preventDefault();
-                                const link = document.createElement('a');
-                                link.href = rec.voucherUrl;
-                                link.download = rec.voucherName || `Factura_${rec.receiptNumber || rec.id}`;
-                                document.body.appendChild(link);
-                                link.click();
-                                document.body.removeChild(link);
-                              }
-                            }}
+                          <PrivateFileLink
+                            value={rec.voucherUrl}
+                            downloadName={rec.voucherName || `Factura_${rec.receiptNumber || rec.id}`}
                             className="bg-purple-50 hover:bg-purple-100 text-[#1E40AF] border border-purple-200 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer text-decoration-none shadow-2xs"
                             title={`Descargar comprobante adjunto: ${rec.voucherName || 'Factura'}`}
                           >
                             <span className="material-symbols-outlined text-[15px]">description</span>
                             <span className="max-w-[140px] truncate">{rec.voucherName || 'Factura'}</span>
-                          </a>
+                          </PrivateFileLink>
                         ) : (
                           <span className="text-slate-400 text-[11px] font-normal italic">Sin adjunto</span>
                         )}
