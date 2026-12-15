@@ -16,6 +16,8 @@ interface HeaderProps {
   lowStockCount?: number;
   onToggleAlerts?: () => void;
   theme?: 'light' | 'dark';
+  syncStatus?: 'en-linea' | 'sincronizando' | 'sin-conexion' | 'error';
+  lastSyncAt?: string | null;
   onToggleTheme?: () => void;
 }
 
@@ -31,6 +33,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   lowStockCount = 0,
   onToggleAlerts,
   theme = 'light',
+  syncStatus = 'en-linea',
+  lastSyncAt,
   onToggleTheme
 }) => {
   const submodules = getSubmodulesForModule(activeModule);
@@ -53,6 +57,17 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       </button>
     );
   });
+
+  const syncLabel = syncStatus === 'sincronizando' ? 'Sincronizando…'
+    : syncStatus === 'sin-conexion' ? 'Sin conexión'
+    : syncStatus === 'error' ? 'Error de sincronización'
+    : lastSyncAt ? `En línea · ${lastSyncAt}` : 'En línea';
+  const syncIndicator = (
+    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-on-primary/90" title="Estado de sincronización en línea">
+      <span className={`w-2 h-2 rounded-full ${syncStatus === 'en-linea' ? 'bg-green-300' : syncStatus === 'sincronizando' ? 'bg-yellow-300 animate-pulse' : 'bg-red-300'}`} />
+      {syncLabel}
+    </span>
+  );
 
   const themeButton = (
     <button
@@ -131,6 +146,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
       {/* Notifications Bell Button */}
       <div className="flex items-center gap-sm shrink-0">
+        {syncIndicator}
         {themeButton}
         {notificationsButton}
       </div>

@@ -68,22 +68,40 @@ ejemplo. No activar en producción sin aprobación de Edgar.
 5. Aplicar `docs/migracion-0006-portal-agenda-whatsapp.sql` en producción
    solo con aprobación explícita. Revisar las verificaciones del final:
    solapes = 0, `anon` sin grants directos y solo RPC públicas, RLS activo.
-6. Crear/verificar primero todos los usuarios reales (Carlos `admin`,
-   Luis `admin`, Veterinario `veterinario`, Dexterh4ck `admin`/`maestro`)
-   y probar su acceso. Solo después poner en Vercel
-   `VITE_DEMO_LOGIN=false` —con el demo apagado no autentican cuentas
-   locales ni sesiones guardadas sin Supabase Auth y rol válido— y recién
-   entonces `VITE_PUBLIC_BOOKING_ENABLED=true`.
-7. Desplegar Edge Functions del bot/worker, configurar secretos de
+6. Aplicar `docs/migracion-0007-gestion-usuarios-maestro.sql` (auditoría
+   sin contraseñas + Realtime de tablas principales) y desplegar la Edge
+   Function de usuarios con verificación JWT activada:
+   `supabase functions deploy gestionar-usuarios`.
+   Solo `app_metadata.role='maestro'` (Dexterh4ck) puede listar, crear,
+   cambiar correo/contraseña/rol, activar/desactivar o eliminar usuarios
+   desde la página; Carlos `admin` no puede. La función usa
+   `SUPABASE_SERVICE_ROLE_KEY` solo en servidor.
+7. Crear/verificar primero todos los usuarios reales (Carlos `admin`,
+   Luis `admin`, Veterinario `veterinario`, Dexterh4ck `maestro`) y probar
+   su acceso, incluida la gestión desde la cuenta maestra. Solo después
+   poner en Vercel `VITE_DEMO_LOGIN=false` —con el demo apagado no
+   autentican cuentas locales ni sesiones guardadas sin Supabase Auth y
+   rol válido— y recién entonces `VITE_PUBLIC_BOOKING_ENABLED=true`.
+8. Desplegar Edge Functions del bot/worker, configurar secretos de
    servidor, conectar WhatsApp por QR, webhook y cron. Ver
    `docs/BOT-WHATSAPP-SERVIDOR.md`.
-8. Al activar el bot en servidor: poner
+9. Al activar el bot en servidor: poner
    `VITE_WHATSAPP_SERVER_BOT_ENABLED=true` para apagar el bot del
    navegador, retirar `VITE_EVOLUTION_API_KEY` del frontend y rotar la
    clave de Evolution que haya estado en el navegador.
-9. Probar con citas de ejemplo: agendar, ver alerta, iniciar consulta,
-   cancelar/reagendar con token, urgencia, WhatsApp y recordatorio.
-   Solo después abrir el enlace a clientes.
+10. Probar con citas de ejemplo: agendar, ver alerta, iniciar consulta,
+   guardar consulta/receta/PDF, cancelar/reagendar con token, urgencia,
+   WhatsApp y recordatorio. Solo después abrir el enlace a clientes.
+
+## Sincronización en línea
+
+La app recarga datos principales (pacientes/tutores, agenda médica y de
+peluquería, consultas, cobros/recibos, inventario/productos, vacunas,
+proveedores/gastos/pagos y alertas) por Realtime cuando las tablas están
+en la publicación `supabase_realtime`, con polling cada 30 s y refresco al
+recuperar foco/visibilidad/conexión. Si hay un formulario en edición, el
+refresco se pospone hasta salir del campo. El encabezado muestra estado
+en línea/sincronizando/sin conexión/error y hora de última sincronización.
 
 ## Seguridad
 

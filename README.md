@@ -63,7 +63,7 @@ npm test         # pruebas unitarias (Vitest)
    `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
 3. Crea los usuarios en Supabase Auth y asigna el rol solo en
    `app_metadata.role`: `admin`/`administrador`/`maestro`,
-   `veterinario` o `recepcion`. Sin rol válido el acceso se deniega;
+   `veterinario` o `recepcion`. Solo `maestro` (Dexterh4ck) ve y usa Usuarios para crear/cambiar correos, contraseñas y roles desde la página, mediante la Edge Function `gestionar-usuarios` tras aplicar la migración 0007. Sin rol válido el acceso se deniega;
    `user_metadata.role` no concede permisos. Usuarios cortos aceptados:
    `carlos`, `luis`, `veterinario` y `dexterh4ck` (se resuelven a su
    correo interno `@salud-animal.mx`).

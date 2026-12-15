@@ -21,6 +21,7 @@ import { LoginPage } from './components/Auth/LoginPage';
 import { UserSession, saveUserSession, loadSavedUserSession, clearUserSession, isDemoLoginEnabled, restoreSavedUserSession, sessionFromSupabaseUser } from './domain/services/authService';
 import { resolveShortcutNavigationTarget } from './domain/services/navigationService';
 import { supabase, isSupabaseConfigured } from './domain/supabaseClient';
+import { TABLAS_SINCRONIZACION, fusionarConPendientesLocales, hayFormularioEnEdicion, EstadoSincronizacion } from './domain/services/syncService';
 
 import { 
   initialPatients, 
@@ -450,12 +451,12 @@ export const App: React.FC = () => {
   });
 
   const handleSetActiveModule = useCallback((mod: ActiveModule) => {
-    if (userSession && !canAccessModule(userSession.role, mod)) {
+    if (userSession && (!canAccessModule(userSession.role, mod) || (mod === 'usuarios' && !userSession.isMaster))) {
       setNotifModal({
         isOpen: true,
         title: 'Acceso Restringido',
         type: 'warning',
-        message: `Su rol (${userSession.roleLabel}) no tiene permisos para acceder a este módulo.`
+        message: mod === 'usuarios' ? 'Solo la cuenta maestra Dexterh4ck puede gestionar usuarios.' : `Su rol (${userSession.roleLabel}) no tiene permisos para acceder a este módulo.`
       });
       return;
     }
@@ -475,6 +476,70 @@ export const App: React.FC = () => {
   const hasLoadedDataRef = useRef(false);
   const patientsRef = useRef(patients);
   patientsRef.current = patients;
+  const [syncStatus, setSyncStatus] = useState<EstadoSincronizacion>('en-linea');
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const syncInFlightRef = useRef(false);
+  const syncPendingRef = useRef(false);
+
+  const refreshAllData = useCallback(async (motivo: 'inicial' | 'realtime' | 'polling' | 'foco' = 'polling') => {
+    if (!isSupabaseConfigured) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) { setSyncStatus('sin-conexion'); return; }
+    if (motivo !== 'inicial' && hayFormularioEnEdicion()) { syncPendingRef.current = true; return; }
+    if (syncInFlightRef.current) { syncPendingRef.current = true; return; }
+    syncInFlightRef.current = true;
+    setSyncStatus('sincronizando');
+    try {
+      const [dbPatients, dbBills, dbExpenses, dbProducts, dbPayments, dbVaccines, dbDoses, dbServices, dbNotes, dbMedApps, dbGroomApps, dbReceipts, dbQuotes] = await Promise.all([
+        fetchPatientsFromSupabase(), fetchSupplierBillsFromSupabase(), fetchExpensesFromSupabase(),
+        fetchProductsFromSupabase(), fetchSupplierPaymentsFromSupabase(), fetchVaccineCatalogFromSupabase(),
+        fetchVaccineDosesFromSupabase(), fetchServicesCatalogFromSupabase(), fetchClinicalNotesFromSupabase(),
+        fetchMedicalAppointmentsFromSupabase(), fetchGroomingAppointmentsFromSupabase(),
+        fetchReceiptsFromSupabase(), fetchSupplierQuotesFromSupabase()
+      ]);
+      const resultados = [dbPatients, dbBills, dbExpenses, dbProducts, dbPayments, dbVaccines, dbDoses, dbServices, dbNotes, dbMedApps, dbGroomApps, dbReceipts, dbQuotes];
+      if (dbPatients) {
+        setPatients(prev => fusionarConPendientesLocales(dbPatients, prev));
+        setSelectedPatient(prev => dbPatients.find(p => p.id === prev?.id) || prev || dbPatients[0]);
+      }
+      if (dbBills) setSupplierBills(prev => fusionarConPendientesLocales(dbBills, prev));
+      if (dbExpenses) setExpenses(prev => fusionarConPendientesLocales(dbExpenses, prev));
+      if (dbProducts) setProducts(prev => fusionarConPendientesLocales(dbProducts, prev));
+      if (dbPayments) setPayments(dbPayments);
+      if (dbVaccines) setVaccineCatalog(prev => fusionarConPendientesLocales(dbVaccines, prev));
+      if (dbDoses) setVaccineDoses(prev => fusionarConPendientesLocales(dbDoses, prev));
+      if (dbServices) setServicesCatalog(prev => fusionarConPendientesLocales(dbServices, prev));
+      if (dbNotes) setClinicalNotes(prev => fusionarConPendientesLocales(dbNotes, prev));
+      const listaPacientes = dbPatients || patientsRef.current;
+      if (dbMedApps) {
+        const enriched = dbMedApps.map(m => {
+          const match = listaPacientes.find(p => p.id === m.patientId);
+          return match ? { ...m, patientName: match.name, species: match.species, breed: match.breed, ownerName: match.ownerName } : m;
+        });
+        setMedicalAppointments(prev => fusionarConPendientesLocales(enriched, prev));
+      }
+      if (dbGroomApps) {
+        const enriched = dbGroomApps.map(g => {
+          const match = listaPacientes.find(p => p.id === g.patientId);
+          return match ? { ...g, patientName: match.name, species: match.species, breed: match.breed, ownerName: match.ownerName } : g;
+        });
+        setGroomingAppointments(prev => fusionarConPendientesLocales(enriched, prev));
+      }
+      if (dbReceipts) setReceipts(prev => fusionarConPendientesLocales(dbReceipts, prev));
+      if (dbQuotes) setSupplierQuotes(prev => fusionarConPendientesLocales(dbQuotes, prev));
+      try { setInternalAlertsCount(await countNewInternalAlerts()); } catch { /* 0006 aún no aplicada */ }
+      const huboError = resultados.some(r => r === null);
+      setSyncStatus(huboError ? 'error' : 'en-linea');
+      if (!huboError) setLastSyncAt(new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }));
+    } catch {
+      setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'sin-conexion' : 'error');
+    } finally {
+      syncInFlightRef.current = false;
+      if (syncPendingRef.current && !hayFormularioEnEdicion()) {
+        syncPendingRef.current = false;
+        setTimeout(() => void refreshAllData('foco'), 300);
+      }
+    }
+  }, []);
 
   React.useEffect(() => {
     async function checkSessionAndLoadData() {
@@ -510,201 +575,69 @@ export const App: React.FC = () => {
           }
           // En demo se conserva la sesión local; una sesión Supabase sin
           // rol válido nunca eleva permisos.
-        } else if (!userSession || userSession.username !== updatedSession.username || userSession.role !== updatedSession.role) {
+        } else if (!userSession || userSession.username !== updatedSession.username || userSession.role !== updatedSession.role || userSession.appRole !== updatedSession.appRole) {
           setUserSession(updatedSession);
           saveUserSession(updatedSession);
         }
       }
 
-      if (hasLoadedDataRef.current) {
-        return;
+      if (!hasLoadedDataRef.current) {
+        hasLoadedDataRef.current = true;
+        void refreshAllData('inicial');
       }
-      hasLoadedDataRef.current = true;
-
-      async function loadDataFromSupabase() {
-        const [
-          dbPatients, 
-          dbBills, 
-          dbExpenses, 
-          dbProducts, 
-          dbPayments,
-          dbVaccines,
-          dbDoses,
-          dbServices,
-          dbNotes,
-          dbMedApps,
-          dbGroomApps,
-          dbReceipts,
-          dbQuotes
-        ] = await Promise.all([
-          fetchPatientsFromSupabase(),
-          fetchSupplierBillsFromSupabase(),
-          fetchExpensesFromSupabase(),
-          fetchProductsFromSupabase(),
-          fetchSupplierPaymentsFromSupabase(),
-          fetchVaccineCatalogFromSupabase(),
-          fetchVaccineDosesFromSupabase(),
-          fetchServicesCatalogFromSupabase(),
-          fetchClinicalNotesFromSupabase(),
-          fetchMedicalAppointmentsFromSupabase(),
-          fetchGroomingAppointmentsFromSupabase(),
-          fetchReceiptsFromSupabase(),
-          fetchSupplierQuotesFromSupabase()
-        ]);
-
-        if (dbPatients && dbPatients.length > 0) {
-          setPatients(dbPatients);
-          setSelectedPatient(prev => {
-            if (!prev) return dbPatients[0];
-            const match = dbPatients.find(p => p.id === prev.id);
-            return match || dbPatients[0];
-          });
-        }
-        if (dbBills && dbBills.length > 0) {
-          setSupplierBills(dbBills);
-        }
-        if (dbExpenses && dbExpenses.length > 0) {
-          setExpenses(dbExpenses);
-        }
-        if (dbProducts && dbProducts.length > 0) {
-          setProducts(dbProducts);
-        }
-        if (dbPayments && dbPayments.length > 0) {
-          setPayments(dbPayments);
-        }
-        if (dbVaccines && dbVaccines.length > 0) {
-          setVaccineCatalog(dbVaccines);
-        }
-        if (dbDoses && dbDoses.length > 0) {
-          setVaccineDoses(dbDoses);
-        }
-        if (dbServices && dbServices.length > 0) {
-          setServicesCatalog(dbServices);
-        }
-        if (dbNotes && dbNotes.length > 0) {
-          setClinicalNotes(dbNotes);
-        }
-        const activePatientsList = (dbPatients && dbPatients.length > 0) ? dbPatients : patients;
-
-        if (dbMedApps) {
-          const enrichedMed = dbMedApps.map(m => {
-            const match = activePatientsList.find(p => p.id === m.patientId);
-            return match ? { ...m, patientName: match.name, species: match.species, breed: match.breed, ownerName: match.ownerName } : m;
-          });
-          setMedicalAppointments(enrichedMed);
-        }
-        if (dbGroomApps && dbGroomApps.length > 0) {
-          const enrichedGroom = dbGroomApps.map(g => {
-            const match = activePatientsList.find(p => p.id === g.patientId);
-            return match ? { ...g, patientName: match.name, species: match.species, breed: match.breed, ownerName: match.ownerName } : g;
-          });
-          setGroomingAppointments(enrichedGroom);
-        }
-        if (dbReceipts && dbReceipts.length > 0) {
-          setReceipts(dbReceipts);
-        }
-        if (dbQuotes && dbQuotes.length > 0) {
-          setSupplierQuotes(dbQuotes);
-        }
-      }
-      loadDataFromSupabase();
     }
 
     checkSessionAndLoadData();
-  }, [userSession]);
+  }, [userSession, refreshAllData]);
 
 
 
-  // Agenda única en vivo: portal/WhatsApp/veterinario escriben en
-  // salud_animal_turnos_clinica. Realtime avisa y se recarga la agenda;
-  // si Realtime no está disponible, polling de respaldo cada 30 s.
-  // También se mantiene el conteo de alertas internas pendientes.
+  // Sincronización constante: Realtime en tablas principales + polling
+  // de respaldo + refresco al volver el foco/conexión. Si hay un
+  // formulario en edición se pospone para no pisar lo que se escribe.
   useEffect(() => {
     if (!userSession || !isSupabaseConfigured) return;
     let cancelled = false;
     let reloadTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const reloadAppointments = async () => {
-      const dbMedApps = await fetchMedicalAppointmentsFromSupabase();
-      if (cancelled || !dbMedApps) return;
-      setMedicalAppointments(prev => {
-        // Conservar citas locales aún no adoptadas (id 'app-...') que la
-        // base todavía no devuelve, para no perderlas en un refresco.
-        const dbIds = new Set(dbMedApps.map(a => a.id));
-        const localesPendientes = prev.filter(
-          a => a.id.startsWith('app-') && !dbIds.has(a.id)
-        );
-        const enriched = dbMedApps.map(m => {
-          const match = patientsRef.current.find(pat => pat.id === m.patientId);
-          return match
-            ? { ...m, patientName: match.name, species: match.species, breed: match.breed, ownerName: match.ownerName }
-            : m;
-        });
-        return [...enriched, ...localesPendientes];
-      });
-    };
-    const scheduleReload = () => {
+    const schedule = (motivo: 'realtime' | 'polling' | 'foco') => {
       if (reloadTimer) clearTimeout(reloadTimer);
-      reloadTimer = setTimeout(() => void reloadAppointments(), 400);
+      reloadTimer = setTimeout(() => { if (!cancelled) void refreshAllData(motivo); }, 500);
     };
-    const refreshAlertsCount = async () => {
-      try {
-        const count = await countNewInternalAlerts();
-        if (!cancelled) setInternalAlertsCount(count);
-      } catch {
-        // Sin migración 0006 todavía: el panel muestra el aviso; aquí no
-        // se interrumpe el trabajo del personal.
-      }
-    };
-
-    void refreshAlertsCount();
-    const unsubscribeAlerts = subscribeToInternalAlerts(() => {
-      void refreshAlertsCount();
-      scheduleReload();
-    });
-
+    const unsubscribeAlerts = subscribeToInternalAlerts(() => schedule('realtime'));
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    let polling: ReturnType<typeof setInterval> | null = null;
-    const startPolling = () => {
-      if (!polling) {
-        polling = setInterval(() => {
-          void reloadAppointments();
-          void refreshAlertsCount();
-        }, 30000);
-      }
-    };
     try {
-      channel = supabase
-        .channel('salud-animal-agenda-unica')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'salud_animal_turnos_clinica' },
-          scheduleReload
-        )
-        .subscribe(status => {
-          if (status === 'SUBSCRIBED') {
-            if (polling) {
-              clearInterval(polling);
-              polling = null;
-            }
-          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-            startPolling();
-          }
-        });
-    } catch {
-      startPolling();
-    }
-    // Respaldo inicial mientras Realtime conecta.
-    startPolling();
-
+      channel = supabase.channel('salud-animal-sincronizacion');
+      for (const tabla of TABLAS_SINCRONIZACION) {
+        channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: tabla }, () => schedule('realtime'));
+      }
+      channel.subscribe(status => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') schedule('polling');
+      });
+    } catch { /* polling sigue activo */ }
+    const polling = setInterval(() => schedule('polling'), 30000);
+    const onFocus = () => schedule('foco');
+    const onVisibility = () => { if (document.visibilityState === 'visible') schedule('foco'); };
+    const onOnline = () => { setSyncStatus('sincronizando'); schedule('foco'); };
+    const onOffline = () => setSyncStatus('sin-conexion');
+    const onFocusOut = () => { if (syncPendingRef.current) schedule('foco'); };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('focusout', onFocusOut);
     return () => {
       cancelled = true;
       if (reloadTimer) clearTimeout(reloadTimer);
-      if (polling) clearInterval(polling);
+      clearInterval(polling);
       unsubscribeAlerts();
       if (channel) void supabase.removeChannel(channel);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('focusout', onFocusOut);
     };
-  }, [userSession]);
+  }, [userSession, refreshAllData]);
 
   // Handlers
   const handleAddClinicalNote = (data: { notes: string; prescription?: string }) => {
@@ -754,18 +687,24 @@ export const App: React.FC = () => {
       citaId: citaAtendidaId
     };
     setClinicalNotes([newNote, ...clinicalNotes]);
-    insertClinicalNoteToSupabase(newNote).then(res => {
-      if (res.success) adoptarUuidEnSesion(newNote.id, res.id);
+    void insertClinicalNoteToSupabase(newNote).then(res => {
+      if (res.success) {
+        adoptarUuidEnSesion(newNote.id, res.id);
+        // Cerrar la cita atendida solo cuando la consulta quedó guardada.
+        if (citaAtendidaId) {
+          setMedicalAppointments(prev => prev.map(a =>
+            a.id === citaAtendidaId ? { ...a, status: 'completed' as const } : a
+          ));
+          void updateMedicalAppointmentInSupabase(citaAtendidaId, { status: 'completed' });
+          setPendingConsultationAppointment(null);
+        }
+      } else if (citaAtendidaId) {
+        setNotifModal({
+          isOpen: true, title: 'Consulta no sincronizada', type: 'warning',
+          message: 'La consulta quedó en esta sesión, pero no se confirmó en línea; la cita no se marcó completada para poder reintentarlo.'
+        });
+      }
     });
-
-    // Cerrar la cita atendida en la agenda única.
-    if (citaAtendidaId) {
-      setMedicalAppointments(prev => prev.map(a =>
-        a.id === citaAtendidaId ? { ...a, status: 'completed' as const } : a
-      ));
-      updateMedicalAppointmentInSupabase(citaAtendidaId, { status: 'completed' });
-      setPendingConsultationAppointment(null);
-    }
 
     const pat = patients.find(p => p.id === data.patientId);
     if (pat) {
@@ -988,6 +927,19 @@ export const App: React.FC = () => {
 
   const handleUpdateMedicalAppointment = (id: string, updates: Partial<MedicalAppointment>) => {
     const previous = medicalAppointments.find(a => a.id === id);
+    const mergedPrevio = previous ? { ...previous, ...updates } : null;
+    const cambiaHorario = Boolean(updates.date || updates.time || updates.endTime || updates.durationMinutes);
+    if (mergedPrevio && cambiaHorario && mergedPrevio.status !== 'cancelled') {
+      const duracion = mergedPrevio.durationMinutes || calculateDurationMinutes(mergedPrevio.time, mergedPrevio.endTime || '') || 60;
+      const otras = medicalAppointments.filter(a => a.id !== id);
+      if (!isSlotFree(mergedPrevio.date, mergedPrevio.time, otras, duracion)) {
+        setNotifModal({
+          isOpen: true, title: 'Horario ocupado', type: 'warning',
+          message: `No se reagendó: el ${mergedPrevio.date.split('-').reverse().join('/')} a las ${mergedPrevio.time} choca con otra cita o está fuera del horario Lun–Sáb 08:00–19:00.`
+        });
+        return;
+      }
+    }
     setMedicalAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
     updateMedicalAppointmentInSupabase(id, updates);
     if (previous) {
@@ -1710,6 +1662,8 @@ export const App: React.FC = () => {
         }}
         theme={theme}
         onToggleTheme={handleToggleTheme}
+        syncStatus={syncStatus}
+        lastSyncAt={lastSyncAt}
       />
 
       {/* Fixed Left Sidebar with Main Modules (off-canvas drawer on mobile) */}
@@ -1724,6 +1678,7 @@ export const App: React.FC = () => {
         userName={userSession.name}
         userRole={userSession.roleLabel}
         userRoleType={userSession.role}
+        isMaster={Boolean(userSession.isMaster)}
         onLogout={() => {
           clearUserSession();
           setUserSession(null);
@@ -1791,6 +1746,8 @@ export const App: React.FC = () => {
                     }}
                     currentVetName={userSession?.name}
                     appointmentId={pendingConsultationAppointment?.id}
+                    medicalAppointments={medicalAppointments}
+                    onAppointmentCreated={(cita) => setMedicalAppointments(prev => prev.some(a => a.id === cita.id) ? prev : [...prev, cita])}
                     initialReason={pendingConsultationAppointment?.reason}
                   />
                 )}
@@ -1980,11 +1937,12 @@ export const App: React.FC = () => {
               />
             )}
 
-            {/* Module: Usuarios (solo Administrador, controlado por RBAC) */}
+            {/* Module: Usuarios (solo cuenta maestra) */}
             {activeModule === 'usuarios' && (
               <UsersView
                 currentUsername={userSession.username}
-                currentRole={userSession.role}
+                currentUserId={userSession.userId}
+                isMaster={Boolean(userSession.isMaster)}
               />
             )}
 

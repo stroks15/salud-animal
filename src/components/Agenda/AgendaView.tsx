@@ -291,18 +291,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     if (!detailModal) return;
     const { appointment, mode } = detailModal;
 
-    if (mode === 'medica') {
-      if (onDeleteMedicalAppointment) {
-        onDeleteMedicalAppointment(appointment.id);
-      } else if (onUpdateMedicalAppointment) {
-        onUpdateMedicalAppointment(appointment.id, { status: 'cancelled' });
-      }
-    } else if (mode === 'peluqueria') {
-      if (onDeleteGroomingAppointment) {
-        onDeleteGroomingAppointment(appointment.id);
-      } else if (onUpdateGroomingAppointment) {
-        onUpdateGroomingAppointment(appointment.id, { status: 'cancelled' });
-      }
+    // Cancelar conserva historial: se marca cancelled, no se borra la fila.
+    if (mode === 'medica' && onUpdateMedicalAppointment) {
+      onUpdateMedicalAppointment(appointment.id, { status: 'cancelled' });
+    } else if (mode === 'peluqueria' && onUpdateGroomingAppointment) {
+      onUpdateGroomingAppointment(appointment.id, { status: 'cancelled' });
     }
     setDetailModal(null);
   };

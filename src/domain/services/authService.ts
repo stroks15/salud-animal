@@ -6,11 +6,18 @@ import {
   verifyPassword
 } from './userManagementService';
 
+export type AppRole = 'maestro' | 'admin' | 'veterinario' | 'recepcion';
+
 export interface UserSession {
   username: string;
   name: string;
   role: 'Administrador' | 'Veterinario' | 'Recepcion';
   roleLabel: string;
+  /** Rol real de app_metadata; distingue maestro de admin. */
+  appRole?: AppRole;
+  isMaster?: boolean;
+  userId?: string;
+  email?: string;
 }
 
 export interface DemoCredential {
@@ -91,27 +98,36 @@ function findDemoUser(login: string, pass: string): DemoCredential | null {
   );
 }
 
-export function roleFromAppMetadata(
+export function appRoleFromAppMetadata(
   appMetadata: Record<string, unknown> | null | undefined
-): UserSession['role'] | null {
+): AppRole | null {
   const rawRole = String(appMetadata?.role || '')
     .trim()
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
+  if (rawRole === 'maestro') return 'maestro';
+  if (rawRole === 'admin' || rawRole === 'administrador') return 'admin';
+  if (rawRole === 'veterinario') return 'veterinario';
+  if (rawRole === 'recepcion') return 'recepcion';
+  return null;
+}
 
-  if (rawRole === 'admin' || rawRole === 'administrador' || rawRole === 'maestro') {
-    return 'Administrador';
-  }
-  if (rawRole === 'veterinario') return 'Veterinario';
-  if (rawRole === 'recepcion') return 'Recepcion';
+export function roleFromAppMetadata(
+  appMetadata: Record<string, unknown> | null | undefined
+): UserSession['role'] | null {
+  const appRole = appRoleFromAppMetadata(appMetadata);
+  if (appRole === 'maestro' || appRole === 'admin') return 'Administrador';
+  if (appRole === 'veterinario') return 'Veterinario';
+  if (appRole === 'recepcion') return 'Recepcion';
   return null;
 }
 
 export function sessionFromSupabaseUser(user: any, fallbackEmail = ''): UserSession | null {
   if (!user) return null;
+  const appRole = appRoleFromAppMetadata(user.app_metadata || {});
   const role = roleFromAppMetadata(user.app_metadata || {});
-  if (!role) return null;
+  if (!role || !appRole) return null;
   const email = String(user.email || fallbackEmail || '').trim().toLowerCase();
   const metadata = user.user_metadata || {};
   return {
@@ -123,7 +139,11 @@ export function sessionFromSupabaseUser(user: any, fallbackEmail = ''): UserSess
       EMAIL_SHORT_USERNAMES[email] ||
       email,
     role,
-    roleLabel: roleLabelFor(role)
+    roleLabel: appRole === 'maestro' ? 'Maestro' : roleLabelFor(role),
+    appRole,
+    isMaster: appRole === 'maestro',
+    userId: user.id ? String(user.id) : undefined,
+    email
   };
 }
 

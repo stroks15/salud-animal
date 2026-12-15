@@ -202,6 +202,9 @@ describe('authService', () => {
     const user = await authenticateUser('Dexterh4ck', 'ClaveReal123');
     expect(user?.username).toBe('Dexterh4ck');
     expect(user?.role).toBe('Administrador');
+    expect(user?.appRole).toBe('maestro');
+    expect(user?.isMaster).toBe(true);
+    expect(user?.roleLabel).toBe('Maestro');
   });
 
   it('with demo disabled, saved local session is cleared without Supabase session', async () => {
