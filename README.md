@@ -38,9 +38,10 @@ demo son `carlos`, `luis` y `veterinario`, contraseña **`SaludAnimal123`**:
 | luis | Recepción (pacientes, peluquería, inventario, cobros, finanzas, WhatsApp, proveedores) |
 | veterinario | Veterinario (pacientes, clínica, cobros, WhatsApp) |
 
-El correo (`carlos@salud-animal.mx`, etc.) sigue existiendo por dentro para
-resolver la cuenta de Supabase Auth, pero **nunca se pide ni se muestra en
-la pantalla de acceso**. Para uso real, crea primero los usuarios reales de Supabase Auth, pruébalos y solo después desactiva el demo con `VITE_DEMO_LOGIN=false` (abajo).
+El correo de cada cuenta sigue existiendo por dentro para resolver
+Supabase Auth, pero **nunca se pide ni se muestra en la pantalla de acceso**.
+Carlos, Luis y Veterinario usan correo interno `@salud-animal.mx`; la cuenta
+maestra real de Dexterh4ck usa `dexterh4ck@gmail.com`. Para uso real, crea primero los usuarios reales de Supabase Auth, pruébalos y solo después desactiva el demo con `VITE_DEMO_LOGIN=false` (abajo).
 
 ## Cómo correrlo
 
@@ -65,8 +66,9 @@ npm test         # pruebas unitarias (Vitest)
    `app_metadata.role`: `admin`/`administrador`/`maestro`,
    `veterinario` o `recepcion`. Solo `maestro` (Dexterh4ck) ve y usa Usuarios para crear/cambiar correos, contraseñas y roles desde la página, mediante la Edge Function `gestionar-usuarios` tras aplicar la migración 0007. Sin rol válido el acceso se deniega;
    `user_metadata.role` no concede permisos. Usuarios cortos aceptados:
-   `carlos`, `luis`, `veterinario` y `dexterh4ck` (se resuelven a su
-   correo interno `@salud-animal.mx`).
+   `carlos`, `luis` y `veterinario` (se resuelven a su correo interno
+   `@salud-animal.mx`) y `dexterh4ck` (se resuelve a
+   `dexterh4ck@gmail.com`). También se acepta el correo completo.
 
 Sin estas variables la app usa los datos demo locales y no llama a ningún
 servidor. El módulo de WhatsApp necesita además `VITE_EVOLUTION_API_URL`,

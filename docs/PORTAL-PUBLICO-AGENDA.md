@@ -77,7 +77,9 @@ ejemplo. No activar en producción sin aprobación de Edgar.
    desde la página; Carlos `admin` no puede. La función usa
    `SUPABASE_SERVICE_ROLE_KEY` solo en servidor.
 7. Crear/verificar primero todos los usuarios reales (Carlos `admin`,
-   Luis `admin`, Veterinario `veterinario`, Dexterh4ck `maestro`) y probar
+   Luis `admin`, Veterinario `veterinario`, Dexterh4ck `maestro` con
+   correo real `dexterh4ck@gmail.com`; Carlos/Luis/Veterinario conservan
+   `@salud-animal.mx`) y probar
    su acceso, incluida la gestión desde la cuenta maestra. Solo después
    poner en Vercel `VITE_DEMO_LOGIN=false` —con el demo apagado no
    autentican cuentas locales ni sesiones guardadas sin Supabase Auth y

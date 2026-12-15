@@ -151,7 +151,8 @@ describe('authService', () => {
     expect(resolveLoginEmail('Carlos')).toBe('carlos@salud-animal.mx');
     expect(resolveLoginEmail('luis')).toBe('luis@salud-animal.mx');
     expect(resolveLoginEmail('Veterinario')).toBe('veterinario@salud-animal.mx');
-    expect(resolveLoginEmail('Dexterh4ck')).toBe('dexterh4ck@salud-animal.mx');
+    expect(resolveLoginEmail('Dexterh4ck')).toBe('dexterh4ck@gmail.com');
+    expect(resolveLoginEmail('dexterh4ck@gmail.com')).toBe('dexterh4ck@gmail.com');
     expect(resolveLoginEmail('persona@ejemplo.mx')).toBe('persona@ejemplo.mx');
     expect(resolveLoginEmail('desconocido')).toBeNull();
   });
@@ -186,11 +187,11 @@ describe('authService', () => {
 
   it('with demo disabled, Dexterh4ck short username uses Supabase app_metadata role', async () => {
     vi.stubEnv('VITE_DEMO_LOGIN', 'false');
-    vi.spyOn(supabase.auth, 'signInWithPassword').mockResolvedValueOnce({
+    const signIn = vi.spyOn(supabase.auth, 'signInWithPassword').mockResolvedValueOnce({
       data: {
         user: {
           id: 'user-dexter',
-          email: 'dexterh4ck@salud-animal.mx',
+          email: 'dexterh4ck@gmail.com',
           app_metadata: { role: 'maestro' },
           user_metadata: { full_name: 'Dexterh4ck' }
         } as any,
@@ -200,7 +201,9 @@ describe('authService', () => {
     });
 
     const user = await authenticateUser('Dexterh4ck', 'ClaveReal123');
+    expect(signIn).toHaveBeenCalledWith({ email: 'dexterh4ck@gmail.com', password: 'ClaveReal123' });
     expect(user?.username).toBe('Dexterh4ck');
+    expect(user?.email).toBe('dexterh4ck@gmail.com');
     expect(user?.role).toBe('Administrador');
     expect(user?.appRole).toBe('maestro');
     expect(user?.isMaster).toBe(true);

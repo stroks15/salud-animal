@@ -37,10 +37,20 @@ export function esMaestro(user: UsuarioAuthCrudo | null | undefined): boolean {
   return normalizarRol(user?.app_metadata?.role) === 'maestro';
 }
 
+const CORREOS_USUARIOS_CONOCIDOS: Record<string, string> = {
+  carlos: 'carlos@salud-animal.mx',
+  luis: 'luis@salud-animal.mx',
+  veterinario: 'veterinario@salud-animal.mx',
+  // Cuenta maestra real creada por Edgar; no usa el dominio interno.
+  dexterh4ck: 'dexterh4ck@gmail.com',
+};
+
 export function resolverCorreoGestion(valor: unknown): string | null {
   const limpio = String(valor || '').trim().toLowerCase();
   if (!limpio) return null;
-  const correo = limpio.includes('@') ? limpio : `${limpio}@salud-animal.mx`;
+  const correo = limpio.includes('@')
+    ? limpio
+    : CORREOS_USUARIOS_CONOCIDOS[limpio] || `${limpio}@salud-animal.mx`;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return null;
   const local = correo.split('@')[0];
   if (!/^[a-z0-9._%+-]+$/.test(local)) return null;
@@ -60,9 +70,11 @@ export function usuarioPublico(user: UsuarioAuthCrudo): UsuarioGestionable {
   const correo = String(user.email || '').toLowerCase();
   const meta = user.user_metadata || {};
   const nombre = String(meta.full_name || meta.nombre || meta.name || correo.split('@')[0] || 'Usuario');
-  const usuario = correo.endsWith('@salud-animal.mx')
-    ? correo.split('@')[0].replace(/^./, (c) => c.toUpperCase())
-    : correo;
+  const usuario = correo === CORREOS_USUARIOS_CONOCIDOS.dexterh4ck
+    ? 'Dexterh4ck'
+    : correo.endsWith('@salud-animal.mx')
+      ? correo.split('@')[0].replace(/^./, (c) => c.toUpperCase())
+      : correo;
   const ban = user.banned_until ? Date.parse(user.banned_until) : 0;
   return {
     id: user.id,

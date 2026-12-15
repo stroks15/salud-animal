@@ -42,14 +42,14 @@ const SHORT_USERNAME_EMAILS: Record<string, string> = {
   carlos: 'carlos@salud-animal.mx',
   luis: 'luis@salud-animal.mx',
   veterinario: 'veterinario@salud-animal.mx',
-  dexterh4ck: 'dexterh4ck@salud-animal.mx'
+  dexterh4ck: 'dexterh4ck@gmail.com'
 };
 
 const EMAIL_SHORT_USERNAMES: Record<string, string> = {
   'carlos@salud-animal.mx': 'Carlos',
   'luis@salud-animal.mx': 'Luis',
   'veterinario@salud-animal.mx': 'Veterinario',
-  'dexterh4ck@salud-animal.mx': 'Dexterh4ck'
+  'dexterh4ck@gmail.com': 'Dexterh4ck'
 };
 
 export function resolveLoginEmail(login: string): string | null {
@@ -202,7 +202,7 @@ export async function authenticateUser(login: string, pass: string): Promise<Use
       }
       // La contraseña local no coincide: la cuenta de Supabase Auth del
       // mismo usuario puede tener otra contraseña; se intenta con su
-      // correo interno (nunca se muestra en la pantalla de acceso).
+      // correo de su cuenta (nunca se muestra en la pantalla de acceso).
       const viaSupabase = await trySupabaseAuth(localUser.email, cleanPass);
       if (viaSupabase) return viaSupabase;
     }
@@ -222,7 +222,7 @@ export async function authenticateUser(login: string, pass: string): Promise<Use
   }
 
   // 3) Autenticación con Supabase Auth. El usuario corto conocido se
-  // resuelve a su correo interno; también se acepta el correo completo.
+  // resuelve a su correo de cuenta; también se acepta el correo completo.
   const email = resolveLoginEmail(cleanLogin);
   if (!email) return null;
   return trySupabaseAuth(email, cleanPass);
