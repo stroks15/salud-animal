@@ -1,5 +1,13 @@
-import { 
-  Owner, 
+/**
+ * DATOS DE EJEMPLO (demo) de la Clínica Veterinaria Salud Animal.
+ *
+ * Solo se muestran con el modo demo explícito (VITE_DEMO_LOGIN=true),
+ * siempre con el aviso permanente de App.tsx y con el guardado
+ * bloqueado: nunca deben presentarse ni guardarse como datos reales.
+ * Sin ese flag, App arranca con estados vacíos reales.
+ */
+import {
+  Owner,
   Patient, 
   ClinicalNote, 
   VaccineCatalogItem, 

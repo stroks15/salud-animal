@@ -126,6 +126,9 @@ export interface PosMovimiento {
   tipo: PosTipoMovimiento;
   monto: number;
   motivo?: string;
+  /** Cargo al que corrige una reversa (columna cargo_id propuesta en la
+   *  migración 0008; antes de aplicarla puede venir undefined). */
+  cargoId?: string;
   creadoPor: string;
   createdAt: string; // ISO
 }
@@ -172,6 +175,7 @@ export interface PosCorteCaja {
   turnoCajaId: string;
   /** Lo que el cajero contó (se captura ANTES de ver lo esperado). */
   contadoEfectivo: number;
+  /** Fondo inicial + pagos en efectivo − retiros del turno. */
   esperadoEfectivo: number;
   esperadoTerminal: number;
   esperadoTransferencia: number;
@@ -179,6 +183,11 @@ export interface PosCorteCaja {
   diferencia: number;
   cerradoPor: string;
   createdAt: string; // ISO
+  /** Desglose del esperado en efectivo (solo en el cálculo local; la
+   *  tabla de cortes guarda los totales, no este desglose). */
+  fondoInicial?: number;
+  pagosEfectivo?: number;
+  totalRetiros?: number;
 }
 
 export interface PosRetiro {
@@ -242,6 +251,8 @@ export interface PosSnapshotBorrado {
   cargos: Array<{ descripcion: string; cantidad: number; precioUnitario: number; subtotal: number; origen: string }>;
   pagos: Array<{ metodo: string; monto: number }>;
   descuentos: Array<{ tipo: string; monto: number; motivo: string }>;
+  /** Reversas de cargos (movimientos tipo reversa), si hubo. */
+  reversas?: Array<{ cargoId?: string; monto: number; motivo?: string }>;
   montoTotalEsperado: number;
   montoTotalCobrado: number;
 }

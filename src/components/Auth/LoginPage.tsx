@@ -146,11 +146,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
           {/* Acceso demo + datos de la clínica */}
           <div className="mt-6 bg-blue-50 border border-blue-100 rounded-xl p-4 text-xs text-slate-700">
-{isDemoLoginEnabled() && (
+            {isDemoLoginEnabled() && (
               <>
                 <p className="font-bold text-[#1E40AF] mb-1">Acceso demo</p>
                 <p>Carlos (Administrador), Luis (Recepción) o Veterinario</p>
-                <p>Contraseña: <span className="font-mono font-semibold">SaludAnimal123</span></p>
               </>
             )}
             <p className={`${isDemoLoginEnabled() ? 'mt-3 ' : ''}font-bold text-[#1E40AF]`}>Clínica Veterinaria Salud Animal</p>

@@ -28,6 +28,77 @@ export function filterPatients(
   });
 }
 
+export interface DatosAltaPaciente {
+  name: string;
+  birthDate?: string;
+  weightKg?: number;
+  /** Tutor elegido de la lista real (modo 'existing') o capturado (modo 'new'). */
+  ownerName?: string;
+  ownerPhone?: string;
+  /** uuid del tutor existente que se reutiliza; vacío si el tutor es nuevo. */
+  ownerId?: string;
+  tutorMode?: 'existing' | 'new';
+}
+
+/**
+ * Valida el alta de paciente sin inventar datos: el tutor es obligatorio
+ * (elegido de los tutores reales o creado explícitamente en el alta), la
+ * fecha de nacimiento debe ser la real (sin fecha por defecto) y el peso
+ * y el teléfono, si se capturan, deben ser valores reales. Devuelve el
+ * primer error en español, o null si el alta es válida.
+ */
+export function validarAltaPaciente(datos: DatosAltaPaciente): string | null {
+  if (!datos.name?.trim()) {
+    return 'Ingresa el nombre de la mascota.';
+  }
+  if (datos.tutorMode === 'existing') {
+    if (!datos.ownerId?.trim() && !datos.ownerName?.trim()) {
+      return 'Selecciona un tutor existente o crea uno nuevo en esta alta.';
+    }
+  } else if (!datos.ownerName?.trim()) {
+    return 'El tutor es obligatorio: elige uno existente o captura el nombre del tutor nuevo.';
+  }
+  const fecha = datos.birthDate?.trim() || '';
+  if (!fecha) {
+    return 'Ingresa la fecha de nacimiento real de la mascota.';
+  }
+  const coincidencia = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  const fechaValida = coincidencia
+    ? (() => {
+        const anio = Number(coincidencia[1]);
+        const mes = Number(coincidencia[2]);
+        const dia = Number(coincidencia[3]);
+        const construida = new Date(anio, mes - 1, dia);
+        return (
+          construida.getFullYear() === anio &&
+          construida.getMonth() === mes - 1 &&
+          construida.getDate() === dia
+        );
+      })()
+    : false;
+  if (!fechaValida) {
+    return 'La fecha de nacimiento no es válida.';
+  }
+  const hoy = new Date();
+  const hoyTexto = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+  if (fecha > hoyTexto) {
+    return 'La fecha de nacimiento no puede ser futura.';
+  }
+  if (datos.weightKg !== undefined && datos.weightKg !== null) {
+    if (!Number.isFinite(datos.weightKg) || datos.weightKg <= 0) {
+      return 'El peso inicial debe ser mayor que cero, o déjalo vacío si no se pesó.';
+    }
+  }
+  const telefono = datos.ownerPhone?.trim() || '';
+  if (telefono) {
+    const digitos = telefono.replace(/\D/g, '');
+    if (digitos.length < 10 || digitos.length > 15 || /0{7,}/.test(digitos)) {
+      return 'Ingresa un teléfono real del tutor o déjalo vacío.';
+    }
+  }
+  return null;
+}
+
 export function createNewPatientRecord(input: {
   name: string;
   species: Species;
@@ -36,21 +107,29 @@ export function createNewPatientRecord(input: {
   birthDate: string;
   ownerName: string;
   ownerPhone?: string;
+  /**
+   * uuid del tutor existente elegido en el alta: se reutiliza tal cual
+   * para vincular al paciente a esa misma fila, sin crear un tutor
+   * duplicado. Solo si viene vacío (tutor nuevo) se genera un id local
+   * temporal que la base reemplaza por su uuid al guardar.
+   */
+  ownerId?: string;
   weightKg?: number;
   alerts?: string[];
   photoUrl?: string;
 }): Patient {
   const currentDateLabel = new Date().toLocaleDateString('es-ES', { month: 'short', year: '2-digit' });
-  const initialWeight = input.weightKg || 0;
+  const initialWeight = input.weightKg && input.weightKg > 0 ? input.weightKg : 0;
 
   return {
     id: 'patient-' + Date.now(),
-    ownerId: 'owner-' + Date.now(),
-    ownerName: input.ownerName,
-    ownerPhone: input.ownerPhone || '+52 55 0000 0000',
-    name: input.name,
+    ownerId: input.ownerId?.trim() || 'owner-' + Date.now(),
+    ownerName: input.ownerName.trim(),
+    // Sin teléfono inventado: si no se capturó, queda vacío.
+    ownerPhone: input.ownerPhone?.trim() || '',
+    name: input.name.trim(),
     species: input.species,
-    breed: input.breed,
+    breed: input.breed.trim(),
     sex: input.sex,
     birthDate: input.birthDate,
     status: 'active',

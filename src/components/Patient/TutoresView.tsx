@@ -51,9 +51,9 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
   const [mobileView, setMobileView] = useState<'list' | 'detail'>('list');
 
   // Tutor Payments state
-  const [tutorPayments, setTutorPayments] = useState<TutorPaymentRecord[]>([
-    { id: 'tp-init-1', tutorName: 'Carlos Mendoza', date: '2026-08-15', amount: 5000, concept: 'Abono consulta clínica' }
-  ]);
+  // Sin abonos de ejemplo: la cuenta corriente parte de los
+  // comprobantes reales y de los pagos que registre el personal.
+  const [tutorPayments, setTutorPayments] = useState<TutorPaymentRecord[]>([]);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payConcept, setPayConcept] = useState('');
@@ -122,7 +122,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
   const [editOwnerName, setEditOwnerName] = useState('');
   const [editOwnerPhone, setEditOwnerPhone] = useState('');
   const [editAddress, setEditAddress] = useState('');
-  const [editPetFields, setEditPetFields] = useState<Record<string, { name: string; species: Species; breed: string; sex: Sex; birthDate: string; weightKg: number }>>({});
+  const [editPetFields, setEditPetFields] = useState<Record<string, { name: string; species: Species; breed: string; sex: Sex; birthDate: string; weightKg: number | '' }>>({});
 
   // New pet form state inside tutor modal
   const [showAddPetSection, setShowAddPetSection] = useState(false);
@@ -130,7 +130,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
   const [newPetSpecies, setNewPetSpecies] = useState<Species>('Canino');
   const [newPetBreed, setNewPetBreed] = useState('');
   const [newPetSex, setNewPetSex] = useState<Sex>('Macho');
-  const [newPetBirthDate, setNewPetBirthDate] = useState(new Date().toISOString().substring(0, 10));
+  const [newPetBirthDate, setNewPetBirthDate] = useState('');
   const [newPetWeightKg, setNewPetWeightKg] = useState<number | ''>('');
 
   const handleOpenEdit = () => {
@@ -139,15 +139,16 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
     setEditOwnerPhone(activeTutor.ownerPhone === 'Sin teléfono' ? '' : activeTutor.ownerPhone);
     setEditAddress(activeTutor.address || '');
 
-    const initialPetState: Record<string, { name: string; species: Species; breed: string; sex: Sex; birthDate: string; weightKg: number }> = {};
+    const initialPetState: Record<string, { name: string; species: Species; breed: string; sex: Sex; birthDate: string; weightKg: number | '' }> = {};
     activeTutor.pets.forEach(p => {
       initialPetState[p.id] = {
         name: p.name,
         species: p.species,
         breed: p.breed,
         sex: p.sex || 'Macho',
-        birthDate: p.birthDate || new Date().toISOString().substring(0, 10),
-        weightKg: p.weightKg || 0
+        // Sin fecha de hoy ni peso en cero inventados: vacío si no hay dato.
+        birthDate: p.birthDate || '',
+        weightKg: p.weightKg && p.weightKg > 0 ? p.weightKg : ''
       };
     });
     setEditPetFields(initialPetState);
@@ -156,31 +157,76 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
     setNewPetSpecies('Canino');
     setNewPetBreed('');
     setNewPetSex('Macho');
-    setNewPetBirthDate(new Date().toISOString().substring(0, 10));
+    setNewPetBirthDate('');
     setNewPetWeightKg('');
     setShowEditModal(true);
   };
 
-  const [notifModal, setNotifModal] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' });
+  const [notifModal, setNotifModal] = useState<{ isOpen: boolean; message: string; type: 'success' | 'warning' | 'error' }>({ isOpen: false, message: '', type: 'success' });
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTutor || !editOwnerName.trim()) return;
 
-    const ownerId = activeTutor.pets[0]?.ownerId || `owner-${Date.now()}`;
+    // Mascota nueva: sin fecha de nacimiento real no se da de alta
+    // (antes se sembraba la fecha de hoy).
+    if (newPetName.trim() && !newPetBirthDate) {
+      setNotifModal({
+        isOpen: true,
+        type: 'warning',
+        message: 'Ingresa la fecha de nacimiento real de la nueva mascota antes de guardar.'
+      });
+      return;
+    }
+
+    const ownerId = activeTutor.ownerId || activeTutor.pets[0]?.ownerId || `owner-${Date.now()}`;
+    // Solo se empareja por uuid si todas las mascotas del tutor lo
+    // comparten; si no, se conserva el emparejamiento por nombre.
+    const ownerIdUniforme = activeTutor.pets.every(p => p.ownerId === ownerId)
+      ? ownerId
+      : undefined;
     const newName = editOwnerName.trim();
-    const newPhone = editOwnerPhone.trim() || 'Sin teléfono';
+    const newPhone = editOwnerPhone.trim();
     const newAddr = editAddress.trim();
 
-    // 1. Update existing tutor and existing pets
+    // Mascotas cuyos datos realmente cambiaron en el formulario: solo
+    // esas se persisten. Editar al tutor no reescribe a sus mascotas,
+    // y nunca se reescriben pacientes de otros tutores.
+    const mascotasCambiadas = activeTutor.pets.filter(pet => {
+      const editada = editPetFields[pet.id];
+      if (!editada) return false;
+      return (
+        editada.name.trim() !== pet.name ||
+        editada.species !== pet.species ||
+        editada.breed.trim() !== (pet.breed || '') ||
+        editada.sex !== (pet.sex || 'Macho') ||
+        editada.birthDate !== (pet.birthDate || '') ||
+        (editada.weightKg === '' ? 0 : editada.weightKg) !== (pet.weightKg || 0)
+      );
+    });
+
+    const petUpdates: Record<string, { name: string; species: Species; breed: string; sex: Sex; birthDate: string; weightKg: number }> = {};
+    Object.entries(editPetFields).forEach(([petId, campos]) => {
+      petUpdates[petId] = {
+        name: campos.name.trim(),
+        species: campos.species,
+        breed: campos.breed.trim(),
+        sex: campos.sex,
+        birthDate: campos.birthDate,
+        weightKg: campos.weightKg === '' ? 0 : campos.weightKg
+      };
+    });
+
+    // 1. Actualizar en sesión solo a este tutor y sus mascotas.
     let updated = updateTutorAndPetInfo(patients, activeTutor.ownerName, {
       newOwnerName: newName,
       newOwnerPhone: newPhone,
       newAddress: newAddr,
-      petUpdates: editPetFields
+      ownerId: ownerIdUniforme,
+      petUpdates
     });
 
-    // 2. Add new pet if specified
+    // 2. Agregar la mascota nueva de este tutor, si se capturó.
     let addedPet: Patient | null = null;
     if (newPetName.trim()) {
       const res = createPetForTutor(
@@ -204,15 +250,20 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
       addedPet = res.newPet;
     }
 
-    // 3. Update local state
+    // 3. Estado local.
     onUpdatePatients(updated);
     setSelectedTutorName(newName);
     setShowEditModal(false);
 
-    // 4. Persist to Supabase DB
+    // 4. Persistencia acotada: este tutor, la mascota nueva y solo las
+    // mascotas editadas. La caché de firmas de supabaseService además
+    // omite cualquier reescritura sin cambios que pida App.tsx.
+    const errores: string[] = [];
     const tutorRes = await updateTutorInSupabase(ownerId, newName, newPhone, newAddr);
     if (tutorRes.success) {
       onAdoptUuid?.(ownerId, tutorRes.id);
+    } else if (tutorRes.error && !tutorRes.error.startsWith('Modo local')) {
+      errores.push(`tutor: ${tutorRes.error}`);
     }
 
     if (addedPet) {
@@ -224,19 +275,33 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
         // mascotas de este tutor en la sesión quedan re-apuntadas.
         onAdoptUuid?.(addedPet.id, petRes.id);
         onAdoptUuid?.(ownerId, petRes.ownerId);
+      } else if (petRes.error && !petRes.error.startsWith('Modo local')) {
+        errores.push(`nueva mascota: ${petRes.error}`);
       }
     }
 
-    const matchingPets = updated.filter(p => p.ownerName.toLowerCase() === newName.toLowerCase());
-    for (const pet of matchingPets) {
-      if (pet.id !== addedPet?.id) {
-        updatePatientInSupabase(pet);
+    for (const petOriginal of mascotasCambiadas) {
+      const petEditada = updated.find(p => p.id === petOriginal.id);
+      if (!petEditada) continue;
+      const petRes = await updatePatientInSupabase(petEditada);
+      if (!petRes.success && petRes.error && !petRes.error.startsWith('Modo local')) {
+        errores.push(`${petEditada.name}: ${petRes.error}`);
       }
+    }
+
+    if (errores.length > 0) {
+      setNotifModal({
+        isOpen: true,
+        type: 'error',
+        message: `No se pudo guardar todo en el sistema (${errores.join('; ')}). Los cambios quedaron en esta sesión; vuelve a intentarlo.`
+      });
+      return;
     }
 
     setNotifModal({
       isOpen: true,
-      message: addedPet 
+      type: 'success',
+      message: addedPet
         ? `¡Tutor guardado y nueva mascota "${addedPet.name}" agregada correctamente!`
         : '¡Datos del tutor y sus mascotas actualizados correctamente!'
     });
@@ -260,6 +325,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
     setPayConcept('');
     setNotifModal({
       isOpen: true,
+      type: 'success',
       message: `¡Pago de $${newPayment.amount.toLocaleString('es-MX')} registrado a favor de ${activeTutor.ownerName}!`
     });
   };
@@ -903,7 +969,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                       breed: pet.breed,
                       sex: pet.sex || 'Macho',
                       birthDate: pet.birthDate || '',
-                      weightKg: pet.weightKg || 0
+                      weightKg: pet.weightKg && pet.weightKg > 0 ? pet.weightKg : ''
                     };
 
                     return (
@@ -994,7 +1060,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                               value={petState.weightKg}
                               onChange={(e) => setEditPetFields(prev => ({
                                 ...prev,
-                                [pet.id]: { ...prev[pet.id], weightKg: Number(e.target.value) }
+                                [pet.id]: { ...prev[pet.id], weightKg: e.target.value === '' ? '' : Number(e.target.value) }
                               }))}
                               className="w-full bg-slate-50 border border-slate-300 rounded-md p-1.5 font-medium outline-none text-xs"
                             />
@@ -1072,7 +1138,7 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-700 font-semibold block mb-0.5">F. Nacimiento</label>
+                      <label className="text-[10px] text-slate-700 font-semibold block mb-0.5">F. Nacimiento *</label>
                       <input
                         type="date"
                         value={newPetBirthDate}
@@ -1120,8 +1186,8 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
       <AppNotificationModal
         isOpen={notifModal.isOpen}
         message={notifModal.message}
-        type="success"
-        onClose={() => setNotifModal({ isOpen: false, message: '' })}
+        type={notifModal.type}
+        onClose={() => setNotifModal({ isOpen: false, message: '', type: 'success' })}
       />
 
       <ComprobanteDetailModal

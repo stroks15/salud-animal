@@ -362,7 +362,11 @@ export async function fetchPatientsFromSupabase(): Promise<Patient[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_pacientes').select('*');
     if (error || !data || data.length === 0) return null;
-    return data.map(mapRowToPatient);
+    const pacientes = data.map(mapRowToPatient);
+    // Semilla de la caché de firmas: lo que ya está en la base no se
+    // reescribe al editar a otro paciente (ver updatePatientInSupabase).
+    pacientes.forEach(registrarFirmaPersistida);
+    return pacientes;
   } catch {
     return null;
   }
@@ -525,31 +529,111 @@ function resultadoModoLocal(detalle: string): SyncResult {
   return { success: false, error: `Modo local: ${detalle}` };
 }
 
+/**
+ * Cliente mínimo inyectable para las rutas de consulta, paciente y
+ * tutor: en producción es el cliente real de Supabase y en pruebas un
+ * cliente simulado que registra el orden de las operaciones.
+ */
+export interface ClienteSupabaseMinimo {
+  from: (tabla: string) => any;
+  auth?: {
+    getSession: () => Promise<any>;
+  };
+}
+
+// =============================================================================
+// Caché de firmas de paciente/tutor ya persistidos en esta sesión.
+//
+// App.tsx todavía reescribe TODOS los pacientes al editar uno
+// (handleUpdatePatients recorre la lista completa llamando a
+// updatePatientInSupabase por cada uno). Para acotar la corrección en
+// esta capa sin tocar App.tsx, cada paciente y cada tutor guardan la
+// firma (JSON) de su último payload persistido: si el payload no
+// cambió, la escritura se omite. Así, editar un paciente solo escribe
+// ese paciente y, si cambió, su tutor; los demás no se reescriben.
+// La caché se siembra al leer los pacientes de la base y tras cada
+// alta/edición exitosa. Si otro usuario cambia la fila en la base, la
+// firma local queda vieja y un guardado sin cambios locales se omite
+// (no sobrescribe el cambio ajeno con datos viejos).
+// =============================================================================
+
+const firmasPacientePersistido = new Map<string, string>();
+const firmasTutorPersistido = new Map<string, string>();
+
+/** Limpia la caché de firmas (cierre de sesión y pruebas). */
+export function limpiarCachePersistenciaPacientes(): void {
+  firmasPacientePersistido.clear();
+  firmasTutorPersistido.clear();
+}
+
+function payloadTutorDePaciente(patient: Patient): any {
+  return {
+    nombre: patient.ownerName?.trim() || 'Tutor no especificado',
+    telefono: patient.ownerPhone?.trim() || null,
+    direccion: patient.address?.trim() || null
+  };
+}
+
+function payloadPaciente(patient: Patient): any {
+  const payload: any = {
+    nombre: patient.name,
+    especie: patient.species || 'Otro',
+    raza: patient.breed?.trim() || null,
+    sexo: patient.sex || null,
+    fecha_nacimiento: sanitizeDateString(patient.birthDate),
+    peso_kg: patient.weightKg && patient.weightKg > 0 ? patient.weightKg : null
+  };
+  if (esUuidReal(patient.ownerId)) payload.tutor_id = patient.ownerId.trim();
+  return payload;
+}
+
+function registrarFirmaPersistida(patient: Patient): void {
+  if (esUuidReal(patient.id)) {
+    firmasPacientePersistido.set(patient.id.trim(), JSON.stringify(payloadPaciente(patient)));
+  }
+  if (esUuidReal(patient.ownerId)) {
+    firmasTutorPersistido.set(
+      patient.ownerId.trim(),
+      JSON.stringify(payloadTutorDePaciente(patient))
+    );
+  }
+}
+
 export async function updateTutorInSupabase(
   ownerId: string,
   ownerName: string,
   ownerPhone?: string,
-  address?: string
+  address?: string,
+  cliente: ClienteSupabaseMinimo = supabase
 ): Promise<SyncResult> {
   // Columnas REALES de salud_animal_tutores: nombre, telefono, email,
   // direccion. No existen name, phone ni address (esquema del repo).
-  // Es un update: con id local ('owner-...') no se escribe nada.
+  // Es un update sobre ESA fila (eq id): con id local ('owner-...') no
+  // se escribe nada y nunca se tocan los demás tutores.
   if (!esUuidReal(ownerId)) {
     return resultadoModoLocal('el tutor no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
   }
+  const tutorId = ownerId.trim();
+  const payload: any = {
+    nombre: ownerName?.trim() || 'Tutor no especificado',
+    telefono: ownerPhone?.trim() || null,
+    direccion: address?.trim() || null
+  };
+  // Sin cambios respecto a lo último persistido: no se reescribe.
+  if (firmasTutorPersistido.get(tutorId) === JSON.stringify(payload)) {
+    return { success: true, id: tutorId };
+  }
   try {
-    const payload: any = {
-      id: ownerId.trim(),
-      nombre: ownerName
-    };
-    if (ownerPhone !== undefined) payload.telefono = ownerPhone || null;
-    if (address !== undefined) payload.direccion = address || null;
-    const { data, error } = await supabase
+    const { data, error } = await cliente
       .from('salud_animal_tutores')
-      .upsert(payload)
+      .update(payload)
+      .eq('id', tutorId)
       .select('id')
       .single();
     if (error) console.error('Supabase error updating tutor:', error);
+    if (!error) {
+      firmasTutorPersistido.set(tutorId, JSON.stringify(payload));
+    }
     return {
       success: !error,
       error: extractErrorMessage(error),
@@ -560,7 +644,10 @@ export async function updateTutorInSupabase(
   }
 }
 
-export async function insertPatientToSupabase(patient: Patient): Promise<SyncResult> {
+export async function insertPatientToSupabase(
+  patient: Patient,
+  cliente: ClienteSupabaseMinimo = supabase
+): Promise<SyncResult> {
   // Columnas REALES de salud_animal_pacientes: tutor_id (uuid NOT NULL),
   // nombre, especie, raza, sexo, fecha_nacimiento, peso_kg, color,
   // notas. No existen owner_id, name, species, breed, sex, birth_date,
@@ -569,27 +656,70 @@ export async function insertPatientToSupabase(patient: Patient): Promise<SyncRes
   // vacunas requeridas quedan solo en la sesión (la vista los devuelve
   // fijos al recargar). El id del paciente lo genera la base si el local
   // no es uuid, y se devuelve en SyncResult.id.
-  try {
-    // tutor_id es NOT NULL: primero se asegura la fila del tutor. Si el
-    // ownerId ya es uuid se actualiza; si es local ('owner-...') se crea
-    // el tutor y se usa el uuid que genera la base.
-    const tutorPayload: any = {
-      nombre: patient.ownerName || 'Tutor no especificado',
-      telefono: patient.ownerPhone || null,
-      direccion: patient.address || null
+  if (!patient.name?.trim()) {
+    return { success: false, error: 'Ingresa el nombre de la mascota.' };
+  }
+  if (!patient.ownerName?.trim()) {
+    return {
+      success: false,
+      error: 'El tutor es obligatorio: elige uno existente o crea uno nuevo en esta alta.'
     };
+  }
+  const fechaNacimiento = sanitizeDateString(patient.birthDate);
+  if (fechaNacimiento) {
+    const hoy = new Date();
+    const hoyTexto = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaNacimiento) || fechaNacimiento > hoyTexto) {
+      return { success: false, error: 'La fecha de nacimiento no es válida o es futura.' };
+    }
+  }
+  try {
+    // tutor_id es NOT NULL: primero se asegura la fila del tutor.
+    // - Tutor EXISTENTE (ownerId uuid elegido en el alta): se reutiliza
+    //   esa misma fila tal cual, sin crear duplicados ni reescribir sus
+    //   datos. Solo si la fila ya no existe se crea con ese uuid.
+    // - Tutor NUEVO (ownerId local 'owner-...'): se crea la fila y se
+    //   usa el uuid que genera la base.
+    const tutorPayload = payloadTutorDePaciente(patient);
     let tutorId: string | null = esUuidReal(patient.ownerId) ? patient.ownerId.trim() : null;
     let tutorCreado = false;
     if (tutorId) {
-      const { error: tutorErr } = await supabase
+      const { data: tutorExistente, error: tutorErr } = await cliente
         .from('salud_animal_tutores')
-        .upsert({ ...tutorPayload, id: tutorId });
+        .select('id, nombre, telefono, direccion')
+        .eq('id', tutorId)
+        .maybeSingle();
       if (tutorErr) {
-        console.error('Supabase error upserting tutor for patient:', tutorErr);
-        return { success: false, error: extractErrorMessage(tutorErr) };
+        console.error('Supabase error checking existing tutor for patient:', tutorErr);
+        return {
+          success: false,
+          error: `No se pudo verificar el tutor existente; no se creó ningún duplicado. ${extractErrorMessage(tutorErr) || ''}`.trim()
+        };
+      }
+      if (tutorExistente?.id) {
+        // Reutilización: la firma se siembra con lo que hay en la base
+        // para no reescribir al tutor en guardados posteriores.
+        firmasTutorPersistido.set(
+          tutorId,
+          JSON.stringify({
+            nombre: tutorExistente.nombre || 'Tutor no especificado',
+            telefono: tutorExistente.telefono || null,
+            direccion: tutorExistente.direccion || null
+          })
+        );
+      } else {
+        const { error: crearErr } = await cliente
+          .from('salud_animal_tutores')
+          .insert({ ...tutorPayload, id: tutorId });
+        if (crearErr) {
+          console.error('Supabase error inserting tutor with given uuid:', crearErr);
+          return { success: false, error: extractErrorMessage(crearErr) };
+        }
+        tutorCreado = true;
+        firmasTutorPersistido.set(tutorId, JSON.stringify(tutorPayload));
       }
     } else {
-      const { data: tutorData, error: tutorErr } = await supabase
+      const { data: tutorData, error: tutorErr } = await cliente
         .from('salud_animal_tutores')
         .insert(tutorPayload)
         .select('id')
@@ -600,19 +730,15 @@ export async function insertPatientToSupabase(patient: Patient): Promise<SyncRes
       }
       tutorId = String(tutorData.id);
       tutorCreado = true;
+      firmasTutorPersistido.set(tutorId, JSON.stringify(tutorPayload));
     }
 
     const payload: any = {
-      tutor_id: tutorId,
-      nombre: patient.name,
-      especie: patient.species || 'Otro',
-      raza: patient.breed || null,
-      sexo: patient.sex || null,
-      fecha_nacimiento: sanitizeDateString(patient.birthDate),
-      peso_kg: patient.weightKg && patient.weightKg > 0 ? patient.weightKg : null
+      ...payloadPaciente(patient),
+      tutor_id: tutorId
     };
     if (esUuidReal(patient.id)) payload.id = patient.id.trim();
-    const { data, error } = await supabase
+    const { data, error } = await cliente
       .from('salud_animal_pacientes')
       .insert(payload)
       .select('id')
@@ -620,10 +746,19 @@ export async function insertPatientToSupabase(patient: Patient): Promise<SyncRes
     if (error) {
       console.error('Supabase error inserting patient:', error);
       // Si el tutor se creó solo para este paciente y el paciente no se
-      // pudo guardar, se quita el tutor huérfano (mejor esfuerzo).
+      // pudo guardar, se quita el tutor huérfano (mejor esfuerzo). Un
+      // tutor existente reutilizado nunca se borra.
       if (tutorCreado && tutorId) {
-        await supabase.from('salud_animal_tutores').delete().eq('id', tutorId);
+        await cliente.from('salud_animal_tutores').delete().eq('id', tutorId);
+        firmasTutorPersistido.delete(tutorId);
       }
+    } else if (data?.id) {
+      // Solo la firma del paciente: la del tutor ya quedó sembrada con
+      // lo que hay en la base (reutilizado) o con lo recién creado.
+      firmasPacientePersistido.set(
+        String(data.id),
+        JSON.stringify({ ...payloadPaciente(patient), tutor_id: tutorId })
+      );
     }
     return {
       success: !error,
@@ -638,63 +773,158 @@ export async function insertPatientToSupabase(patient: Patient): Promise<SyncRes
   }
 }
 
-export async function updatePatientInSupabase(patient: Patient): Promise<SyncResult> {
+export async function updatePatientInSupabase(
+  patient: Patient,
+  cliente: ClienteSupabaseMinimo = supabase
+): Promise<SyncResult> {
   // Mismas columnas reales que insertPatientToSupabase. Con id local
   // ('patient-...') no se escribe nada: el cambio queda en la sesión.
+  // Solo se actualiza ESTE paciente (eq id) y, si cambió, SU tutor
+  // (eq id): nunca se reescriben los demás pacientes ni tutores. Si el
+  // payload es idéntico al último persistido en la sesión, la
+  // escritura se omite (ver caché de firmas arriba).
   if (!esUuidReal(patient.id)) {
     return resultadoModoLocal('el paciente no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
   }
+  const pacienteId = patient.id.trim();
   try {
-    // El tutor solo se actualiza si su id ya es uuid; con id local no hay
-    // fila que actualizar y tutor_id se deja como está en la base.
     if (esUuidReal(patient.ownerId)) {
-      const { error: tutorErr } = await supabase
-        .from('salud_animal_tutores')
-        .upsert({
-          id: patient.ownerId.trim(),
-          nombre: patient.ownerName || 'Tutor no especificado',
-          telefono: patient.ownerPhone || null,
-          direccion: patient.address || null
-        });
-      if (tutorErr) {
-        console.error('Supabase error upserting tutor for patient update:', tutorErr);
-        return { success: false, error: extractErrorMessage(tutorErr) };
+      const tutorId = patient.ownerId.trim();
+      const tutorPayload = payloadTutorDePaciente(patient);
+      if (firmasTutorPersistido.get(tutorId) !== JSON.stringify(tutorPayload)) {
+        const { error: tutorErr } = await cliente
+          .from('salud_animal_tutores')
+          .update(tutorPayload)
+          .eq('id', tutorId);
+        if (tutorErr) {
+          console.error('Supabase error updating tutor for patient update:', tutorErr);
+          return { success: false, error: extractErrorMessage(tutorErr) };
+        }
+        firmasTutorPersistido.set(tutorId, JSON.stringify(tutorPayload));
       }
     }
 
-    const payload: any = {
-      nombre: patient.name,
-      especie: patient.species || 'Otro',
-      raza: patient.breed || null,
-      sexo: patient.sex || null,
-      fecha_nacimiento: sanitizeDateString(patient.birthDate),
-      peso_kg: patient.weightKg && patient.weightKg > 0 ? patient.weightKg : null,
-      updated_at: new Date().toISOString()
-    };
-    if (esUuidReal(patient.ownerId)) payload.tutor_id = patient.ownerId.trim();
-    const { error } = await supabase
+    const payload = payloadPaciente(patient);
+    if (firmasPacientePersistido.get(pacienteId) === JSON.stringify(payload)) {
+      return { success: true, id: pacienteId };
+    }
+    const { error } = await cliente
       .from('salud_animal_pacientes')
-      .update(payload)
-      .eq('id', patient.id.trim());
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq('id', pacienteId);
     if (error) console.error('Supabase error updating patient:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    if (!error) {
+      firmasPacientePersistido.set(pacienteId, JSON.stringify(payload));
+    }
+    return { success: !error, error: extractErrorMessage(error), id: pacienteId };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
-export async function insertClinicalNoteToSupabase(note: ClinicalNote): Promise<SyncResult> {
-  // Columnas REALES de salud_animal_consultas_clinicas: paciente_id
-  // (uuid), fecha, motivo (NOT NULL), diagnostico, tratamiento,
-  // peso_kg, temperatura_c, costo, pagado. No existen patient_id,
-  // date, vet_name, notes ni prescription (esos son alias de la vista
-  // vw_consultas_clinicas). El id lo genera la base (uuid); el id local
-  // 'note-...' no se envía.
+export interface OpcionesGuardarConsulta {
+  /** Cliente inyectable para pruebas; en producción el real. */
+  cliente?: ClienteSupabaseMinimo;
+  /**
+   * user_key (usuario/correo del login) del veterinario que atiende,
+   * si la UI lo conoce. Solo se guarda en veterinario_user_key si ese
+   * perfil existe en salud_animal_pos_perfiles_trabajador (es FK).
+   */
+  veterinarioUserKey?: string;
+}
+
+/**
+ * Resuelve la foto fija veterinario_* (migración 0005) de la consulta:
+ * user_key solo si el perfil de trabajador existe (FK), nombre del
+ * perfil o el capturado en la consulta, y cédula del perfil o la
+ * capturada; si no hay cédula queda null y la receta usa la de
+ * referencia. Nunca lanza: sin sesión o sin perfil, snapshot parcial.
+ */
+async function resolverSnapshotVeterinario(
+  note: ClinicalNote,
+  cliente: ClienteSupabaseMinimo,
+  veterinarioUserKey?: string
+): Promise<{
+  veterinario_user_key: string | null;
+  veterinario_nombre: string | null;
+  veterinario_cedula: string | null;
+}> {
+  const candidatos: string[] = [];
+  const agregar = (valor: unknown) => {
+    if (typeof valor === 'string' && valor.trim() && !candidatos.includes(valor.trim())) {
+      candidatos.push(valor.trim());
+    }
+  };
+  agregar(veterinarioUserKey);
+  try {
+    const { data } = (await cliente.auth?.getSession()) || {};
+    const user = data?.session?.user;
+    agregar(user?.email);
+    agregar(user?.user_metadata?.username);
+    agregar(user?.app_metadata?.username);
+  } catch {
+    // Sin sesión de Supabase Auth el snapshot sale solo de la consulta.
+  }
+
+  let perfil: any = null;
+  if (candidatos.length > 0) {
+    try {
+      const { data } = await cliente
+        .from('salud_animal_pos_perfiles_trabajador')
+        .select('user_key, nombre_mostrar, cedula_profesional')
+        .in('user_key', candidatos)
+        .limit(1);
+      if (data && data.length > 0) perfil = data[0];
+    } catch {
+      perfil = null;
+    }
+  }
+
+  return {
+    veterinario_user_key: perfil ? String(perfil.user_key) : null,
+    veterinario_nombre:
+      (perfil?.nombre_mostrar ? String(perfil.nombre_mostrar) : undefined) ||
+      note.vetName?.trim() ||
+      null,
+    veterinario_cedula:
+      (perfil?.cedula_profesional ? String(perfil.cedula_profesional) : undefined) ||
+      note.vetLicenseNumber?.trim() ||
+      null
+  };
+}
+
+/**
+ * Guarda la consulta de forma SECUENCIAL sobre su propio uuid:
+ *   1. Inserta la fila base y espera el uuid que devuelve la base.
+ *   2. Actualiza ESA fila (eq id = uuid devuelto) con síntomas,
+ *      recomendaciones, próxima cita, cita atendida y la foto fija
+ *      veterinario_*.
+ * Nunca se escribe sobre «la consulta más reciente del paciente»: esa
+ * era la carrera que podía sobrescribir la consulta anterior cuando el
+ * insert de App.tsx y la actualización de la vista corrían en paralelo.
+ * Si el segundo paso falla, se devuelve success:false con el id de la
+ * consulta ya creada y un error claro en español.
+ *
+ * Columnas REALES de salud_animal_consultas_clinicas: paciente_id
+ * (uuid), fecha, motivo (NOT NULL), diagnostico, tratamiento,
+ * peso_kg, temperatura_c, costo, pagado, y de la migración 0005
+ * sintomas, recomendaciones, proxima_cita_id, veterinario_user_key,
+ * veterinario_nombre, veterinario_cedula (cita_id es de la 0006). No
+ * existen patient_id, date, vet_name, notes ni prescription (alias de
+ * la vista vw_consultas_clinicas). El id lo genera la base (uuid); el
+ * id local 'note-...' no se envía.
+ */
+export async function guardarConsultaClinicaSecuencial(
+  note: ClinicalNote,
+  opciones: OpcionesGuardarConsulta = {}
+): Promise<SyncResult> {
+  const cliente = opciones.cliente || supabase;
   if (!esUuidReal(note.patientId)) {
     return resultadoModoLocal('el paciente no tiene uuid de Supabase; la consulta quedó solo en esta sesión.');
   }
   try {
-    const payload: any = {
+    // Paso 1: insert de la fila base, esperando el uuid devuelto.
+    const payloadBase: any = {
       paciente_id: note.patientId.trim(),
       fecha: note.date || new Date().toISOString(),
       // motivo es la razón de la visita y es NOT NULL; el dominio no lo
@@ -703,41 +933,70 @@ export async function insertClinicalNoteToSupabase(note: ClinicalNote): Promise<
       diagnostico: note.notes || null,
       tratamiento: note.prescription || null
     };
-    if (esUuidReal(note.id)) payload.id = note.id.trim();
-    // Campos de la migración 0005: solo si vienen, para no romper el
-    // insert mientras la migración no esté aplicada. En el flujo de
-    // NewConsultationView los escribe actualizarConsultaClinicaReciente
-    // (posSupabase), junto con los tres veterinario_*.
-    if (note.sintomas !== undefined) payload.sintomas = note.sintomas || null;
-    if (note.recomendaciones !== undefined) payload.recomendaciones = note.recomendaciones || null;
-    if (note.proximaCitaId !== undefined) {
-      payload.proxima_cita_id = esUuidReal(note.proximaCitaId) ? note.proximaCitaId.trim() : null;
-    }
-    if (note.citaId !== undefined) {
-      payload.cita_id = esUuidReal(note.citaId) ? note.citaId.trim() : null;
-    }
-    let { data, error } = await supabase
+    if (esUuidReal(note.id)) payloadBase.id = note.id.trim();
+    const { data, error } = await cliente
       .from('salud_animal_consultas_clinicas')
-      .insert(payload)
+      .insert(payloadBase)
       .select('id')
       .single();
-    if (error && esErrorColumnaFaltante(error)) {
-      // Compatibilidad mientras 0005/0006 no estén aplicadas.
-      ({ data, error } = await supabase
-        .from('salud_animal_consultas_clinicas')
-        .insert(sinColumnas(payload, ['sintomas', 'recomendaciones', 'proxima_cita_id', 'cita_id']))
-        .select('id')
-        .single());
+    if (error || !data?.id) {
+      console.error('Supabase error inserting clinical note:', error);
+      return {
+        success: false,
+        error: `No se pudo guardar la consulta. ${extractErrorMessage(error) || ''}`.trim()
+      };
     }
-    if (error) console.error('Supabase error inserting clinical note:', error);
-    return {
-      success: !error,
-      error: extractErrorMessage(error),
-      id: data?.id ? String(data.id) : undefined
+    const consultaId = String(data.id);
+
+    // Paso 2: campos estructurados y snapshot sobre ESA fila.
+    const veterinario = await resolverSnapshotVeterinario(
+      note,
+      cliente,
+      opciones.veterinarioUserKey
+    );
+    const payloadCampos: any = {
+      sintomas: note.sintomas?.trim() || null,
+      recomendaciones: note.recomendaciones?.trim() || null,
+      proxima_cita_id: esUuidReal(note.proximaCitaId) ? note.proximaCitaId!.trim() : null,
+      cita_id: esUuidReal(note.citaId) ? note.citaId!.trim() : null,
+      veterinario_user_key: veterinario.veterinario_user_key,
+      veterinario_nombre: veterinario.veterinario_nombre,
+      veterinario_cedula: veterinario.veterinario_cedula
     };
+    let { error: errorCampos } = await cliente
+      .from('salud_animal_consultas_clinicas')
+      .update(payloadCampos)
+      .eq('id', consultaId);
+    if (errorCampos && esErrorColumnaFaltante(errorCampos)) {
+      // Compatibilidad mientras la migración 0006 (cita_id) no esté
+      // aplicada: se reintenta sin esa columna, sobre la misma fila.
+      ({ error: errorCampos } = await cliente
+        .from('salud_animal_consultas_clinicas')
+        .update(sinColumnas(payloadCampos, ['cita_id']))
+        .eq('id', consultaId));
+    }
+    if (errorCampos) {
+      console.error('Supabase error updating clinical note fields:', errorCampos);
+      return {
+        success: false,
+        id: consultaId,
+        error:
+          'La consulta se guardó, pero no se pudieron guardar los síntomas, ' +
+          'las recomendaciones y los datos del veterinario. Complétalos desde ' +
+          `la ficha del paciente. Detalle: ${extractErrorMessage(errorCampos) || 'error desconocido'}`
+      };
+    }
+    return { success: true, id: consultaId };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
+}
+
+export async function insertClinicalNoteToSupabase(
+  note: ClinicalNote,
+  opciones: OpcionesGuardarConsulta = {}
+): Promise<SyncResult> {
+  return guardarConsultaClinicaSecuencial(note, opciones);
 }
 
 export async function updateClinicalNoteInSupabase(id: string, noteData: Partial<ClinicalNote>): Promise<SyncResult> {
@@ -750,6 +1009,7 @@ export async function updateClinicalNoteInSupabase(id: string, noteData: Partial
     // veterinario_nombre es columna de la migración 0005 (antes no
     // existía ninguna columna de veterinario en la tabla).
     if (noteData.vetName !== undefined) payload.veterinario_nombre = noteData.vetName || null;
+    if (noteData.vetLicenseNumber !== undefined) payload.veterinario_cedula = noteData.vetLicenseNumber || null;
     if (noteData.prescription !== undefined) payload.tratamiento = noteData.prescription || null;
     if (noteData.sintomas !== undefined) payload.sintomas = noteData.sintomas || null;
     if (noteData.recomendaciones !== undefined) payload.recomendaciones = noteData.recomendaciones || null;
@@ -759,7 +1019,7 @@ export async function updateClinicalNoteInSupabase(id: string, noteData: Partial
     let { error } = await supabase.from('salud_animal_consultas_clinicas').update(payload).eq('id', id.trim());
     if (error && esErrorColumnaFaltante(error)) {
       ({ error } = await supabase.from('salud_animal_consultas_clinicas')
-        .update(sinColumnas(payload, ['veterinario_nombre', 'sintomas', 'recomendaciones', 'cita_id', 'proxima_cita_id']))
+        .update(sinColumnas(payload, ['veterinario_nombre', 'veterinario_cedula', 'sintomas', 'recomendaciones', 'cita_id', 'proxima_cita_id']))
         .eq('id', id.trim()));
     }
     if (error) console.error('Supabase error updating clinical note:', error);

@@ -3,13 +3,13 @@ import { Patient, MedicalAppointment } from '../../domain/types';
 import { formatAttachmentFileList, prepareConsultationPrescriptionText, shouldAutoTriggerPdfOnSave } from '../../domain/services/patientService';
 import { uploadConsultationAttachmentToSupabase, uploadPrescriptionToSupabase, insertMedicalAppointmentToSupabase } from '../../domain/services/supabaseService';
 import { formatDate } from '../../utils/dateUtils';
-import { AppNotificationModal } from '../Common/AppNotificationModal';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
 import { calculateEndTime } from '../../domain/services/agendaService';
 import { isSlotFree } from '../../domain/services/availabilityService';
 import { agregarCargoACuenta, cargoAutomaticoConsulta, crearCuentaPos } from '../../domain/services/posService';
-import { actualizarConsultaClinicaReciente, esUuidValido, insertarCargoPos, insertarCuentaPos, obtenerConceptosPos } from '../../domain/services/posSupabase';
+import { esUuidValido, insertarCargoPos, insertarCuentaPos, obtenerConceptosPos } from '../../domain/services/posSupabase';
+import { avisar, datosDeEjemploActivos } from '../../domain/services/avisos';
 import { loadSavedUserSession } from '../../domain/services/authService';
 import { ConsultaCopilotoPanel, type ProximaCitaElegida } from './ConsultaCopilotoPanel';
 import type { MedicamentoCatalogo } from '../../domain/services/copilotoService';
@@ -29,9 +29,8 @@ interface NewConsultationViewProps {
     prescriptionUrl?: string;
     attachments?: string[];
     attachmentUrls?: string[];
-    /** Síntomas observados (migración 0005). App.tsx los ignora por ahora;
-     *  se persisten con actualizarConsultaClinicaReciente (ver
-     *  docs/POS-ANTIFRAUDE-REACT.md). */
+    /** Síntomas observados (migración 0005): los guarda
+     *  guardarConsultaClinicaSecuencial sobre el uuid de ESTA consulta. */
     sintomas?: string;
     /** Recomendaciones al tutor (migración 0005). */
     recomendaciones?: string;
@@ -39,6 +38,10 @@ interface NewConsultationViewProps {
     proximaCitaId?: string;
     /** Cita atendida que originó esta consulta (migración 0006). */
     citaId?: string;
+    /** user_key del veterinario en sesión, para la foto fija
+     *  veterinario_* (migración 0005). App.tsx debe pasarlo a
+     *  insertClinicalNoteToSupabase como { veterinarioUserKey }. */
+    veterinarioUserKey?: string;
   }) => void;
   currentVetName?: string;
   appointmentId?: string;
@@ -129,29 +132,19 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
     fileInputRef.current?.click();
   };
 
-  const [modalNotif, setModalNotif] = useState<{ isOpen: boolean; message: string; type: 'success' | 'warning' | 'error' }>({
-    isOpen: false,
-    message: '',
-    type: 'success'
-  });
 
-  // --- POS y campos estructurados (migración 0005) ---
-  // Al guardar la consulta se genera AUTOMÁTICAMENTE el cargo en una
-  // cuenta POS ligada al paciente, y los campos estructurados se escriben
-  // sobre la consulta recién guardada. App.tsx todavía genera el id de
-  // la nota en su propio handler, así que la escritura usa la consulta
-  // más reciente del paciente (con reintentos); el arreglo limpio está
-  // documentado en docs/POS-ANTIFRAUDE-REACT.md.
-  const persistirPosYCampos = (data: {
-    patientId: string;
-    sintomas?: string;
-    recomendaciones?: string;
-    proximaCitaId?: string;
-    citaId?: string;
-  }) => {
+  // --- Cargo POS automático (migración 0005) ---
+  // Al guardar la consulta se genera el cargo en una cuenta POS ligada
+  // al paciente. Los campos estructurados (síntomas, recomendaciones,
+  // próxima cita) y la foto fija veterinario_* ya NO se escriben desde
+  // aquí en paralelo sobre «la consulta más reciente» (esa era la
+  // carrera que podía sobrescribir la consulta anterior): los guarda
+  // guardarConsultaClinicaSecuencial (supabaseService) de forma
+  // secuencial sobre el uuid que devuelve el insert de esta consulta.
+  const persistirCargoPos = (data: { patientId: string }) => {
     void (async () => {
       // Modo local: paciente sin uuid de Supabase (datos demo) no
-      // intenta escribir ni la cuenta POS ni los campos de la consulta.
+      // intenta escribir la cuenta POS.
       if (!esUuidValido(data.patientId)) return;
       // trabajador/creado_por guardan el usuario/correo del login
       // (user_key), no el nombre visible, como pide la migración 0005.
@@ -177,25 +170,24 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
         // El cargo solo se inserta si la cuenta quedó en la base; si la
         // cuenta quedó en modo local, el cargo también (sin FK rota).
         if (resCuenta.success) {
-          await insertarCargoPos(cargo);
+          const resCargo = await insertarCargoPos(cargo);
+          if (!resCargo.success) {
+            avisar.error(
+              resCargo.error ||
+                'La consulta se guardó, pero el cargo en caja no se pudo registrar.'
+            );
+          }
+        } else if (resCuenta.error) {
+          // Sin sesión el cargo queda en modo local (info); un rechazo
+          // real de la base se avisa como error, nunca en silencio.
+          if (resCuenta.error.startsWith('Modo local:')) {
+            avisar.info('Cargo de la consulta en modo local: entra con tu sesión para registrarlo en caja.');
+          } else {
+            avisar.error(resCuenta.error);
+          }
         }
       } catch {
-        // El cargo POS es un registro de control interno: si Supabase no
-        // está configurado o la migración 0005 no está aplicada, la
-        // consulta se guarda igual y el cargo queda pendiente.
-      }
-      try {
-        await actualizarConsultaClinicaReciente(data.patientId, {
-          sintomas: data.sintomas,
-          recomendaciones: data.recomendaciones,
-          proximaCitaId: data.proximaCitaId,
-          citaId: data.citaId,
-          veterinarioUserKey: loadSavedUserSession()?.username,
-          veterinarioNombre: vetName
-        });
-      } catch {
-        // La consulta ya se guardó; los campos estructurados se pueden
-        // completar después desde la ficha del paciente.
+        avisar.error('La consulta se guardó, pero el cargo en caja no se pudo registrar.');
       }
     })();
   };
@@ -214,11 +206,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
   const handleSave = async () => {
     if (!notes.trim()) {
       setNotesError(true);
-      setModalNotif({
-        isOpen: true,
-        message: 'Por favor ingrese las notas clínicas de la consulta.',
-        type: 'warning'
-      });
+      avisar.error('Ingresa las notas clínicas de la consulta antes de guardar.');
       return;
     }
     setNotesError(false);
@@ -255,10 +243,9 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
     let proximaCitaId: string | undefined;
     if (proximaCita && !isSlotFree(proximaCita.date, proximaCita.time, medicalAppointments, 60)) {
       setIsUploading(false);
-      setModalNotif({
-        isOpen: true, type: 'warning',
-        message: 'La próxima cita choca con otra cita o está fuera del horario Lun–Sáb 08:00–19:00 (último inicio 18:00). Elige otro horario; la consulta aún no se guardó.'
-      });
+      avisar.error(
+        'La próxima cita choca con otra cita o está fuera del horario Lun–Sáb 08:00–19:00 (último inicio 18:00). Elige otro horario; la consulta aún no se guardó.'
+      );
       return;
     }
     if (proximaCita) {
@@ -285,11 +272,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
         proximaCitaId = resCita.id;
         onAppointmentCreated?.({ ...nuevaCita, id: resCita.id });
       } else {
-        setModalNotif({
-          isOpen: true,
-          message: 'La próxima cita no se pudo crear en la agenda. La consulta se guardó sin vínculo de seguimiento.',
-          type: 'warning'
-        });
+        avisar.error('La próxima cita no se pudo crear en la agenda. La consulta se guardará sin vínculo de seguimiento.');
       }
     }
 
@@ -307,31 +290,32 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
       sintomas: sintomas.trim() || undefined,
       recomendaciones: recomendaciones.trim() || undefined,
       proximaCitaId,
-      citaId: appointmentId
+      citaId: appointmentId,
+      veterinarioUserKey: loadSavedUserSession()?.username
     };
 
     if (hasGeneratedPrescription) {
       setPendingConsultationData(dataToSave);
       setShowPrescriptionModal(true);
     } else {
-      onSaveConsultation(dataToSave);
-      persistirPosYCampos(dataToSave);
-      resetForm();
+      guardarConsulta(dataToSave);
     }
   };
 
-  const handleConfirmSave = () => {
-    if (pendingConsultationData) {
-      onSaveConsultation(pendingConsultationData);
-      persistirPosYCampos(pendingConsultationData);
+  const guardarConsulta = (data: typeof pendingConsultationData) => {
+    if (!data) return;
+    onSaveConsultation(data);
+    persistirCargoPos(data);
+    if (!datosDeEjemploActivos()) {
+      avisar.exito(`Consulta de ${currentPatient.name} guardada correctamente.`);
     }
-    setShowPrescriptionModal(false);
-    setPendingConsultationData(null);
     resetForm();
   };
 
-  const handleCloseNotif = () => {
-    setModalNotif({ isOpen: false, message: '', type: 'success' });
+  const handleConfirmSave = () => {
+    guardarConsulta(pendingConsultationData);
+    setShowPrescriptionModal(false);
+    setPendingConsultationData(null);
   };
 
   // Autocompletado: al elegir un medicamento se autocompleta su
@@ -588,13 +572,6 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
           </button>
         </div>
       </div>
-
-      <AppNotificationModal
-        isOpen={modalNotif.isOpen}
-        message={modalNotif.message}
-        type={modalNotif.type}
-        onClose={handleCloseNotif}
-      />
 
       <PrescriptionModal
         isOpen={showPrescriptionModal}

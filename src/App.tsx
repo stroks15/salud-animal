@@ -121,6 +121,11 @@ import {
   deleteGroomingAppointmentFromSupabase
 } from './domain/services/supabaseService';
 import { deleteAppointmentFromList, calculateDurationMinutes, calculateEndTime, formatDateToISO } from './domain/services/agendaService';
+import {
+  desactivarConceptoDeCatalogo,
+  sincronizarConceptoDesdeProducto,
+  sincronizarConceptoDesdeServicio
+} from './domain/services/conceptosPosService';
 import { isSlotFree } from './domain/services/availabilityService';
 import { findNextFreeSlot, notifyAppointmentChange, normalizeMxPhone } from './domain/services/whatsappSyncService';
 import {
@@ -146,8 +151,57 @@ import { extractPhoneFromChat } from './utils/chatFormat';
 import { findClientForPhone } from './utils/phoneMatcher';
 
 import { getInitialTheme, applyTheme, toggleTheme, ThemePreference } from './utils/theme';
+import { Toaster } from 'sonner';
+import { avisar, datosDeEjemploActivos } from './domain/services/avisos';
 import { AppNotificationModal } from './components/Common/AppNotificationModal';
 import { LowStockAlertModal } from './components/Inventory/LowStockAlertModal';
+
+/**
+ * Modo demo EXPLÍCITO: solo con VITE_DEMO_LOGIN=true se muestran los
+ * datos de ejemplo (mockData). Sin ese flag —producción— la app arranca
+ * con estados vacíos reales y, si una tabla está vacía o la lectura
+ * falla, muestra el aviso de conexión en vez de operar en silencio
+ * sobre datos inventados. Ojo: authService trata el demo de login como
+ * habilitado salvo 'false' (eso lo cierra el PR #7); aquí, para los
+ * DATOS, el criterio es estricto a propósito: sin 'true' no hay mock.
+ */
+const MODO_DEMO_EXPLICITO = datosDeEjemploActivos();
+
+/** Colecciones que nacen de mockData y se reemplazan al cargar lo real. */
+const COLECCIONES_EJEMPLO = [
+  'pacientes',
+  'notas clínicas',
+  'catálogo de vacunas',
+  'dosis de vacunas',
+  'citas médicas',
+  'citas de peluquería',
+  'productos',
+  'catálogo de servicios',
+  'facturas de proveedores',
+  'cotizaciones',
+  'presupuestos',
+  'gastos',
+  'pagos a proveedores',
+  'cobros',
+] as const;
+
+/** Estado inicial: datos de ejemplo solo en demo explícito; vacío real si no. */
+function datosIniciales<T>(ejemplo: T[]): T[] {
+  return MODO_DEMO_EXPLICITO ? ejemplo : [];
+}
+
+/** Paciente vacío para cuando aún no hay pacientes reales cargados. */
+const PACIENTE_VACIO: Patient = {
+  id: '',
+  ownerId: '',
+  ownerName: '',
+  name: 'Sin paciente seleccionado',
+  species: 'Canino',
+  breed: '',
+  sex: 'Macho',
+  birthDate: '',
+  status: 'active',
+};
 
 export const App: React.FC = () => {
   // Modo día/noche: preferencia guardada o, si no hay, la del sistema.
@@ -177,6 +231,32 @@ export const App: React.FC = () => {
         if (!cancelled) setIsRestoringSession(false);
       });
     return () => { cancelled = true; };
+  }, []);
+  // Origen de los datos en pantalla, para el aviso permanente:
+  // 'cargando' | 'ok' (todo real) | 'parcial' (alguna tabla vacía o
+  // ilegible) | 'sin-conexion' (sin Supabase o sin sesión Auth).
+  const [estadoCarga, setEstadoCarga] = useState<'cargando' | 'ok' | 'parcial' | 'sin-conexion'>('cargando');
+  // Colecciones que todavía muestran datos de ejemplo (solo en demo).
+  const [coleccionesEjemplo, setColeccionesEjemplo] = useState<string[]>(
+    () => (MODO_DEMO_EXPLICITO ? [...COLECCIONES_EJEMPLO] : [])
+  );
+  const marcarColeccionReal = useCallback((coleccion: string) => {
+    setColeccionesEjemplo(prev => prev.filter(c => c !== coleccion));
+  }, []);
+
+  /**
+   * En modo demo explícito se ve la app con datos de ejemplo, pero NO
+   * se guarda nada como real: todo guardado de App se bloquea aquí con
+   * un aviso claro, en vez de escribir sobre el mock o en la base real.
+   * Devuelve true si la acción quedó bloqueada.
+   */
+  const bloquearSiDemo = useCallback((accion: string): boolean => {
+    if (!MODO_DEMO_EXPLICITO) return false;
+    avisar.error(
+      `Modo demo con datos de ejemplo: no se guardó nada como real (${accion}). ` +
+      'Para trabajar con datos reales, entra sin el modo demo.'
+    );
+    return true;
   }, []);
   const [showLowStockModal, setShowLowStockModal] = useState<boolean>(false);
   const [activeModule, setActiveModuleState] = useState<ActiveModule>('pacientes');
@@ -222,17 +302,17 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
 
   // Domain state
-  const [patients, setPatients] = useState<Patient[]>(initialPatients);
-  const [selectedPatient, setSelectedPatient] = useState<Patient>(initialPatients[0]);
+  const [patients, setPatients] = useState<Patient[]>(() => datosIniciales(initialPatients));
+  const [selectedPatient, setSelectedPatient] = useState<Patient>(() => (MODO_DEMO_EXPLICITO ? initialPatients[0] : PACIENTE_VACIO));
 
-  const [clinicalNotes, setClinicalNotes] = useState<ClinicalNote[]>(initialClinicalNotes);
-  const [vaccineCatalog, setVaccineCatalog] = useState<VaccineCatalogItem[]>(initialVaccineCatalog);
-  const [vaccineDoses, setVaccineDoses] = useState<VaccineDosis[]>(initialVaccineDoses);
-  const [medicalAppointments, setMedicalAppointments] = useState<MedicalAppointment[]>(initialMedicalAppointments);
-  const [groomingAppointments, setGroomingAppointments] = useState<GroomingAppointment[]>(initialGroomingAppointments);
+  const [clinicalNotes, setClinicalNotes] = useState<ClinicalNote[]>(() => datosIniciales(initialClinicalNotes));
+  const [vaccineCatalog, setVaccineCatalog] = useState<VaccineCatalogItem[]>(() => datosIniciales(initialVaccineCatalog));
+  const [vaccineDoses, setVaccineDoses] = useState<VaccineDosis[]>(() => datosIniciales(initialVaccineDoses));
+  const [medicalAppointments, setMedicalAppointments] = useState<MedicalAppointment[]>(() => datosIniciales(initialMedicalAppointments));
+  const [groomingAppointments, setGroomingAppointments] = useState<GroomingAppointment[]>(() => datosIniciales(initialGroomingAppointments));
   
-  const [products, setProducts] = useState<Product[]>(initialProducts);
-  const [servicesCatalog, setServicesCatalog] = useState<ServiceCatalogItem[]>(initialServicesCatalog);
+  const [products, setProducts] = useState<Product[]>(() => datosIniciales(initialProducts));
+  const [servicesCatalog, setServicesCatalog] = useState<ServiceCatalogItem[]>(() => datosIniciales(initialServicesCatalog));
 
   const effectiveGroomingServices: GroomingService[] = useMemo(() => {
     const fromCatalog = servicesCatalog
@@ -252,6 +332,10 @@ export const App: React.FC = () => {
     if (initialGroomingServices.length > 0) {
       return initialGroomingServices;
     }
+    // La lista de respaldo es de ejemplo: sin demo explícito, vacío real.
+    if (!MODO_DEMO_EXPLICITO) {
+      return [];
+    }
     return [
       { id: 'srv-groom-1', name: 'Baño y Secado Completo', durationMinutes: 45, price: 350, description: 'Baño con shampoo medicado/neutro y secado' },
       { id: 'srv-groom-2', name: 'Corte y Peinado Canino/Felino', durationMinutes: 60, price: 450, description: 'Corte de raza o a máquina con tijera' },
@@ -259,11 +343,11 @@ export const App: React.FC = () => {
       { id: 'srv-groom-4', name: 'Deslanado y Cepillado Profundo', durationMinutes: 40, price: 250, description: 'Eliminación de pelo muerto' }
     ];
   }, [servicesCatalog]);
-  const [supplierBills, setSupplierBills] = useState<SupplierBill[]>(initialSupplierBills);
-  const [supplierQuotes, setSupplierQuotes] = useState<SupplierQuote[]>(initialSupplierQuotes);
-  const [monthlyBudgets, setMonthlyBudgets] = useState<Record<string, number>>(initialMonthlyBudgets);
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>(initialExpenses);
-  const [payments, setPayments] = useState<SupplierPayment[]>(initialSupplierPayments);
+  const [supplierBills, setSupplierBills] = useState<SupplierBill[]>(() => datosIniciales(initialSupplierBills));
+  const [supplierQuotes, setSupplierQuotes] = useState<SupplierQuote[]>(() => datosIniciales(initialSupplierQuotes));
+  const [monthlyBudgets, setMonthlyBudgets] = useState<Record<string, number>>(() => (MODO_DEMO_EXPLICITO ? initialMonthlyBudgets : {}));
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(() => datosIniciales(initialExpenses));
+  const [payments, setPayments] = useState<SupplierPayment[]>(() => datosIniciales(initialSupplierPayments));
   const [creditTerms, setCreditTerms] = useState<SupplierCreditTerm[]>(() => {
     try {
       const saved = localStorage.getItem('salud_animal_supplier_credit_terms');
@@ -272,6 +356,7 @@ export const App: React.FC = () => {
   });
 
   const handleSaveCreditTerm = (term: SupplierCreditTerm) => {
+    if (bloquearSiDemo('guardar plazo de crédito')) return;
     setCreditTerms(prev => {
       const updated = saveSupplierCreditTerm(term, prev);
       localStorage.setItem('salud_animal_supplier_credit_terms', JSON.stringify(updated));
@@ -290,7 +375,7 @@ export const App: React.FC = () => {
       window.removeEventListener('drop', preventDefaultDrop);
     };
   }, []);
-  const [receipts, setReceipts] = useState<BillReceipt[]>(initialReceipts);
+  const [receipts, setReceipts] = useState<BillReceipt[]>(() => datosIniciales(initialReceipts));
   const [pendingBillingItems, setPendingBillingItems] = useState<BillItem[] | undefined>(undefined);
 
   // Bandeja de salida de WhatsApp (recordatorios, avisos de cirugía y de
@@ -497,6 +582,37 @@ export const App: React.FC = () => {
         fetchReceiptsFromSupabase(), fetchSupplierQuotesFromSupabase()
       ]);
       const resultados = [dbPatients, dbBills, dbExpenses, dbProducts, dbPayments, dbVaccines, dbDoses, dbServices, dbNotes, dbMedApps, dbGroomApps, dbReceipts, dbQuotes];
+      // Estado de carga de main (PR #9): cada fetch devuelve null si la
+      // tabla está vacía o la lectura falló. Dato real reemplaza al de
+      // ejemplo; sin dato, la colección queda marcada para el aviso.
+      const colecciones: Array<[string, unknown[] | null]> = [
+        ['pacientes', dbPatients],
+        ['facturas de proveedores', dbBills],
+        ['gastos', dbExpenses],
+        ['productos', dbProducts],
+        ['pagos a proveedores', dbPayments],
+        ['catálogo de vacunas', dbVaccines],
+        ['dosis de vacunas', dbDoses],
+        ['catálogo de servicios', dbServices],
+        ['notas clínicas', dbNotes],
+        ['citas médicas', dbMedApps],
+        ['citas de peluquería', dbGroomApps],
+        ['cobros', dbReceipts],
+        ['cotizaciones', dbQuotes],
+      ];
+      const sinDatos: string[] = [];
+      for (const [coleccion, datos] of colecciones) {
+        if (datos && datos.length > 0) marcarColeccionReal(coleccion);
+        else sinDatos.push(coleccion);
+      }
+      setEstadoCarga(sinDatos.length > 0 ? 'parcial' : 'ok');
+      if (motivo === 'inicial' && sinDatos.length > 0 && !MODO_DEMO_EXPLICITO) {
+        avisar.info(
+          'Algunas secciones no trajeron datos reales (tabla vacía o sin conexión): ' +
+          sinDatos.join(', ') +
+          '. Se muestran vacías, sin datos de ejemplo.'
+        );
+      }
       if (dbPatients) {
         setPatients(prev => fusionarConPendientesLocales(dbPatients, prev));
         setSelectedPatient(prev => dbPatients.find(p => p.id === prev?.id) || prev || dbPatients[0]);
@@ -532,6 +648,7 @@ export const App: React.FC = () => {
       if (!huboError) setLastSyncAt(new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }));
     } catch {
       setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'sin-conexion' : 'error');
+      if (motivo === 'inicial') setEstadoCarga('sin-conexion');
     } finally {
       syncInFlightRef.current = false;
       if (syncPendingRef.current && !hayFormularioEnEdicion()) {
@@ -539,12 +656,15 @@ export const App: React.FC = () => {
         setTimeout(() => void refreshAllData('foco'), 300);
       }
     }
-  }, []);
+  }, [marcarColeccionReal]);
 
   React.useEffect(() => {
     async function checkSessionAndLoadData() {
-      // Sin Supabase configurado la app usa los datos demo locales.
+      // Sin Supabase configurado no hay datos reales que cargar: en
+      // demo explícito se ven los de ejemplo (con aviso permanente y
+      // guardado bloqueado); sin demo, estados vacíos y aviso.
       if (!isSupabaseConfigured) {
+        setEstadoCarga('sin-conexion');
         return;
       }
       // Confirmar sesión con supabase.auth.getSession() antes de hacer fetches
@@ -553,6 +673,7 @@ export const App: React.FC = () => {
         const { data: { session } } = await supabase.auth.getSession();
         authSession = session;
       } catch {
+        setEstadoCarga('sin-conexion');
         return;
       }
       if (!authSession && !userSession) {
@@ -641,6 +762,11 @@ export const App: React.FC = () => {
 
   // Handlers
   const handleAddClinicalNote = (data: { notes: string; prescription?: string }) => {
+    if (bloquearSiDemo('agregar nota clínica')) return;
+    if (!selectedPatient.id) {
+      avisar.error('No hay un paciente real seleccionado: no se guardó la nota.');
+      return;
+    }
     const newNote: ClinicalNote = {
       id: 'note-' + Date.now(),
       patientId: selectedPatient.id,
@@ -650,8 +776,12 @@ export const App: React.FC = () => {
       prescription: data.prescription
     };
     setClinicalNotes([newNote, ...clinicalNotes]);
-    insertClinicalNoteToSupabase(newNote).then(res => {
-      if (res.success) adoptarUuidEnSesion(newNote.id, res.id);
+    insertClinicalNoteToSupabase(newNote, {
+      veterinarioUserKey: loadSavedUserSession()?.username
+    }).then(res => {
+      // Adoptar el uuid aunque el paso 2 haya fallado: la fila existe.
+      if (res.id) adoptarUuidEnSesion(newNote.id, res.id);
+      if (!res.success && res.error) avisar.error(res.error);
     });
   };
 
@@ -668,7 +798,9 @@ export const App: React.FC = () => {
     recomendaciones?: string;
     proximaCitaId?: string;
     citaId?: string;
+    veterinarioUserKey?: string;
   }) => {
+    if (bloquearSiDemo('guardar consulta')) return;
     const citaAtendidaId = data.citaId || pendingConsultationAppointment?.id;
     const newNote: ClinicalNote = {
       id: 'note-' + Date.now(),
@@ -687,9 +819,12 @@ export const App: React.FC = () => {
       citaId: citaAtendidaId
     };
     setClinicalNotes([newNote, ...clinicalNotes]);
-    void insertClinicalNoteToSupabase(newNote).then(res => {
+    insertClinicalNoteToSupabase(newNote, {
+      veterinarioUserKey: data.veterinarioUserKey
+    }).then(res => {
+      // Adoptar el uuid aunque el paso 2 haya fallado: la fila existe.
+      if (res.id) adoptarUuidEnSesion(newNote.id, res.id);
       if (res.success) {
-        adoptarUuidEnSesion(newNote.id, res.id);
         // Cerrar la cita atendida solo cuando la consulta quedó guardada.
         if (citaAtendidaId) {
           setMedicalAppointments(prev => prev.map(a =>
@@ -698,11 +833,14 @@ export const App: React.FC = () => {
           void updateMedicalAppointmentInSupabase(citaAtendidaId, { status: 'completed' });
           setPendingConsultationAppointment(null);
         }
-      } else if (citaAtendidaId) {
-        setNotifModal({
-          isOpen: true, title: 'Consulta no sincronizada', type: 'warning',
-          message: 'La consulta quedó en esta sesión, pero no se confirmó en línea; la cita no se marcó completada para poder reintentarlo.'
-        });
+      } else {
+        if (res.error) avisar.error(res.error);
+        if (citaAtendidaId) {
+          setNotifModal({
+            isOpen: true, title: 'Consulta no sincronizada', type: 'warning',
+            message: 'La consulta quedó en esta sesión, pero no se confirmó en línea; la cita no se marcó completada para poder reintentarlo.'
+          });
+        }
       }
     });
 
@@ -735,16 +873,19 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateClinicalNote = (noteId: string, updatedFields: { notes?: string; prescription?: string }) => {
+    if (bloquearSiDemo('editar nota clínica')) return;
     setClinicalNotes(prev => updateClinicalNoteRecord(prev, noteId, updatedFields));
     updateClinicalNoteInSupabase(noteId, updatedFields);
   };
 
   const handleDeleteClinicalNote = (noteId: string) => {
+    if (bloquearSiDemo('eliminar nota clínica')) return;
     setClinicalNotes(prev => deleteClinicalNoteRecord(prev, noteId));
     deleteClinicalNoteFromSupabase(noteId);
   };
 
   const handleAddVaccineToCatalog = (name: string, frequencyDays: number) => {
+    if (bloquearSiDemo('agregar vacuna al catálogo')) return;
     const newItem: VaccineCatalogItem = {
       id: 'vac-' + Date.now(),
       name,
@@ -757,17 +898,24 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateVaccineInCatalog = (id: string, name: string, frequencyDays: number) => {
+    if (bloquearSiDemo('editar vacuna del catálogo')) return;
     setVaccineCatalog(prev => prev.map(v => v.id === id ? { ...v, name, frequencyDays } : v));
     updateVaccineCatalogItemInSupabase(id, { name, frequencyDays });
   };
 
   const handleDeleteVaccineFromCatalog = (id: string) => {
+    if (bloquearSiDemo('eliminar vacuna del catálogo')) return;
     setVaccineCatalog(prev => prev.filter(v => v.id !== id));
     deleteVaccineCatalogItemFromSupabase(id);
   };
 
   const handleRegisterDosis = (data: { patientId?: string; vaccineId: string; applicationDate: string; vetName: string; batch?: string }) => {
+    if (bloquearSiDemo('registrar dosis')) return;
     const targetPatientId = data.patientId || selectedPatient.id;
+    if (!targetPatientId) {
+      avisar.error('No hay un paciente real seleccionado: no se registró la dosis.');
+      return;
+    }
     let vac = vaccineCatalog.find(v => v.id === data.vaccineId || v.name.toLowerCase() === data.vaccineId.toLowerCase());
 
     if (!vac) {
@@ -813,16 +961,19 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteDosis = (dosisId: string) => {
+    if (bloquearSiDemo('eliminar dosis')) return;
     setVaccineDoses(prev => prev.filter(d => d.id !== dosisId));
     deleteVaccineDosisFromSupabase(dosisId);
   };
 
   const handleRemoveDosisByVaccine = (patientId: string, vaccineName: string) => {
+    if (bloquearSiDemo('eliminar dosis')) return;
     setVaccineDoses(prev => prev.filter(d => !(d.patientId === patientId && d.vaccineName.toLowerCase() === vaccineName.toLowerCase())));
     deleteVaccineDosesByPatientAndVaccineFromSupabase(patientId, vaccineName);
   };
 
   const handleUpdatePatients = (updatedPatients: Patient[]) => {
+    if (bloquearSiDemo('guardar cambios de pacientes')) return;
     // Detecta cambios de estado de cirugía para avisar al tutor por WhatsApp.
     for (const updated of updatedPatients) {
       const previous = patients.find((p) => p.id === updated.id);
@@ -836,13 +987,19 @@ export const App: React.FC = () => {
     }
     setPatients(updatedPatients);
     setSelectedPatient(prev => {
-      if (!prev) return updatedPatients[0];
-      const match = updatedPatients.find(p => p.id === prev.id);
-      return match || prev;
+      const match = updatedPatients.find(p => p.id === prev?.id);
+      return match || updatedPatients[0] || PACIENTE_VACIO;
     });
-    updatedPatients.forEach(p => {
-      updatePatientInSupabase(p);
-    });
+    // Solo se persiste quien cambió de verdad (la caché de firmas de
+    // supabaseService es la segunda barrera contra reescrituras).
+    updatedPatients
+      .filter(p => {
+        const previous = patients.find(prev => prev.id === p.id);
+        return !previous || JSON.stringify(previous) !== JSON.stringify(p);
+      })
+      .forEach(p => {
+        updatePatientInSupabase(p);
+      });
   };
 
   /** Aviso al tutor cuando cambia el estado de cirugía de su mascota. */
@@ -897,6 +1054,7 @@ export const App: React.FC = () => {
   };
 
   const handleAddMedicalAppointment = (app: Omit<MedicalAppointment, 'id'>, source: 'whatsapp' | 'pagina' = 'pagina'): boolean => {
+    if (bloquearSiDemo('agendar cita médica')) return false;
     // Anti-doble-reserva: no se agenda si el horario choca con otra cita
     // vigente ese día (ni desde la página ni desde WhatsApp).
     const duration = app.endTime ? calculateDurationMinutes(app.time, app.endTime) || 60 : 60;
@@ -926,6 +1084,7 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateMedicalAppointment = (id: string, updates: Partial<MedicalAppointment>) => {
+    if (bloquearSiDemo('actualizar cita médica')) return;
     const previous = medicalAppointments.find(a => a.id === id);
     const mergedPrevio = previous ? { ...previous, ...updates } : null;
     const cambiaHorario = Boolean(updates.date || updates.time || updates.endTime || updates.durationMinutes);
@@ -960,6 +1119,7 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteMedicalAppointment = (id: string) => {
+    if (bloquearSiDemo('eliminar cita médica')) return;
     const target = medicalAppointments.find(a => a.id === id);
     if (target) notifyTutorOfAppointmentChange(target, 'cancelled');
     setMedicalAppointments(prev => deleteAppointmentFromList(prev, id));
@@ -973,6 +1133,7 @@ export const App: React.FC = () => {
   // listo para enviar desde la vista Recordatorios. El envío 24/7 sin
   // abrir la app requiere el servidor Evolution + QR (pendiente).
   const handleScanReminders = useCallback(() => {
+    if (MODO_DEMO_EXPLICITO) return;
     const created = queueDueReminders(medicalAppointments, patients, new Date());
     if (created.length > 0) {
       refreshOutbox();
@@ -998,6 +1159,7 @@ export const App: React.FC = () => {
   }, [handleScanReminders]);
 
   const handleProcessOutbox = useCallback(() => {
+    if (bloquearSiDemo('enviar mensajes de WhatsApp')) return;
     void processOutbox(
       (phone, text) => evolutionService.sendTextMessage(phone, text),
       isEvolutionConfigured()
@@ -1012,15 +1174,17 @@ export const App: React.FC = () => {
           : 'No se pudo enviar: revisa que Evolution API esté configurado y el número conectado.'
       });
     }).catch(() => {});
-  }, [refreshOutbox]);
+  }, [refreshOutbox, bloquearSiDemo]);
 
   const handleDeleteOutboxMessage = useCallback((id: string) => {
+    if (bloquearSiDemo('eliminar mensaje de la bandeja')) return;
     deleteOutboxMessage(id);
     refreshOutbox();
-  }, [refreshOutbox]);
+  }, [refreshOutbox, bloquearSiDemo]);
 
   /** Encola un recordatorio de vacunas/desparasitación para el tutor. */
   const handleQueueVaccineReminder = useCallback((patient: Patient) => {
+    if (bloquearSiDemo('encolar recordatorio de vacunas')) return;
     const phone = normalizeMxPhone(patient.ownerPhone);
     if (!phone) {
       setNotifModal({
@@ -1051,7 +1215,7 @@ export const App: React.FC = () => {
       type: 'success',
       message: `El recordatorio de vacunas de ${patient.name} quedó en la bandeja de salida de WhatsApp.`
     });
-  }, [vaccineDoses, refreshOutbox]);
+  }, [vaccineDoses, refreshOutbox, bloquearSiDemo]);
 
   // --- Bot de WhatsApp: citas creadas desde el chat (o desde el simulador) ---
   const createAppointmentFromBotBooking = (
@@ -1178,6 +1342,7 @@ export const App: React.FC = () => {
   };
 
   const handleAddGroomingAppointment = (app: Omit<GroomingAppointment, 'id'>) => {
+    if (bloquearSiDemo('agendar cita de peluquería')) return;
     const newApp: GroomingAppointment = {
       ...app,
       id: 'groom-' + Date.now()
@@ -1189,26 +1354,94 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateGroomingAppointment = (id: string, updates: Partial<GroomingAppointment>) => {
+    if (bloquearSiDemo('actualizar cita de peluquería')) return;
     setGroomingAppointments(prev => prev.map(g => g.id === id ? { ...g, ...updates } : g));
     updateGroomingAppointmentInSupabase(id, updates);
   };
 
   const handleDeleteGroomingAppointment = (id: string) => {
+    if (bloquearSiDemo('eliminar cita de peluquería')) return;
     setGroomingAppointments(prev => deleteAppointmentFromList(prev, id));
     deleteGroomingAppointmentFromSupabase(id);
   };
 
+  // --- Conceptos y precios: sincronización catálogo <-> pos_conceptos ---
+  // Al crear/editar en Inventario se hace upsert del concepto
+  // 'pos-concepto-<uuid>' para que el cargo en Caja no falle por FK y
+  // el precio sea el mismo en ambos lados. Sin sesión Auth o sin uuid
+  // real no se escribe nada (modo local, como hasta ahora); un fallo de
+  // sincronización nunca bloquea el flujo de Inventario.
+  const sincronizarConceptoDeServicio = (servicio: ServiceCatalogItem) => {
+    void sincronizarConceptoDesdeServicio(
+      {
+        id: servicio.id,
+        nombre: servicio.name,
+        precio: servicio.price,
+        activo: servicio.isActive !== false
+      },
+      userSession?.username
+    ).catch(() => {});
+  };
+
+  const sincronizarConceptoDeProducto = (producto: Product) => {
+    void sincronizarConceptoDesdeProducto(
+      {
+        id: producto.id,
+        nombre: producto.name,
+        categoria: producto.category,
+        precio: producto.price
+      },
+      userSession?.username
+    ).catch(() => {});
+  };
+
+  // La vista Conceptos y precios avisa cuando creó/actualizó una fila
+  // del catálogo: se refleja en el estado sin recargar, conservando los
+  // campos locales (categoría de dominio, descripción, stock).
+  const handleServicioCatalogoSincronizado = (item: ServiceCatalogItem) => {
+    setServicesCatalog(prev =>
+      prev.some(s => s.id === item.id)
+        ? prev.map(s =>
+            s.id === item.id
+              ? {
+                  ...s,
+                  name: item.name,
+                  price: item.price,
+                  isActive: item.isActive,
+                  priceLastUpdated: item.priceLastUpdated
+                }
+              : s
+          )
+        : [...prev, item]
+    );
+  };
+
+  const handleProductoSincronizado = (producto: Product) => {
+    setProducts(prev =>
+      prev.some(p => p.id === producto.id)
+        ? prev.map(p =>
+            p.id === producto.id ? { ...p, name: producto.name, price: producto.price } : p
+          )
+        : [...prev, producto]
+    );
+  };
+
   const handleAddStockEntry = (productId: string, quantity: number, provider?: string) => {
+    if (bloquearSiDemo('registrar entrada de inventario')) return;
     const product = products.find(p => p.id === productId);
     if (!product) return;
     const { updatedProduct } = recordStockEntry(product, quantity, provider);
     setProducts(products.map(p => p.id === productId ? updatedProduct : p));
     upsertProductToSupabase(updatedProduct).then(res => {
-      if (res.success) adoptarUuidEnSesion(productId, res.id);
+      if (res.success) {
+        adoptarUuidEnSesion(productId, res.id);
+        sincronizarConceptoDeProducto(res.id ? { ...updatedProduct, id: res.id } : updatedProduct);
+      }
     });
   };
 
   const handleAddProduct = async (newProduct: Omit<Product, 'id'>) => {
+    if (bloquearSiDemo('crear producto')) return;
     const product: Product = {
       ...newProduct,
       id: 'prod-' + Date.now()
@@ -1219,6 +1452,7 @@ export const App: React.FC = () => {
       // re-apunta cualquier referencia de la sesión al id local.
       adoptarUuidEnSesion(product.id, res.id);
       const productoGuardado = res.id ? { ...product, id: res.id } : product;
+      sincronizarConceptoDeProducto(productoGuardado);
       setProducts(prev => [...prev, productoGuardado]);
       setNotifModal({
         isOpen: true,
@@ -1237,18 +1471,29 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateProduct = (id: string, prodData: Partial<Product>) => {
+    if (bloquearSiDemo('editar producto')) return;
+    const actual = products.find(p => p.id === id);
     setProducts(prev => prev.map(p => p.id === id ? { ...p, ...prodData } : p));
     updateProductInSupabase(id, prodData).then(res => {
-      if (res.success) adoptarUuidEnSesion(id, res.id);
+      if (res.success) {
+        adoptarUuidEnSesion(id, res.id);
+        if (actual) {
+          sincronizarConceptoDeProducto({ ...actual, ...prodData, id: res.id || id });
+        }
+      }
     });
   };
 
   const handleDeleteProduct = (id: string) => {
+    if (bloquearSiDemo('eliminar producto')) return;
     setProducts(prev => prev.filter(p => p.id !== id));
     deleteProductFromSupabase(id);
+    // El concepto no se borra (cargos históricos): se desactiva.
+    void desactivarConceptoDeCatalogo(id).catch(() => {});
   };
 
   const handleAddServiceToCatalog = async (item: Omit<ServiceCatalogItem, 'id'>) => {
+    if (bloquearSiDemo('crear servicio')) return;
     const newItem: ServiceCatalogItem = {
       ...item,
       id: 'srv-' + Date.now(),
@@ -1259,6 +1504,7 @@ export const App: React.FC = () => {
     if (res.success) {
       adoptarUuidEnSesion(newItem.id, res.id);
       const servicioGuardado = res.id ? { ...newItem, id: res.id } : newItem;
+      sincronizarConceptoDeServicio(servicioGuardado);
       setServicesCatalog(prev => [...prev, servicioGuardado]);
       setNotifModal({
         isOpen: true,
@@ -1277,37 +1523,58 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateServiceInCatalog = (id: string, itemData: Partial<ServiceCatalogItem>) => {
+    if (bloquearSiDemo('editar servicio')) return;
+    const actual = servicesCatalog.find(s => s.id === id);
+    const actualizado = actual
+      ? { ...actual, ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) }
+      : null;
     setServicesCatalog(prev => prev.map(s => s.id === id ? { ...s, ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) } : s));
-    updateServiceCatalogItemInSupabase(id, { ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) });
+    updateServiceCatalogItemInSupabase(id, { ...itemData, priceLastUpdated: new Date().toISOString().substring(0, 10) }).then(res => {
+      if (res.success && actualizado) sincronizarConceptoDeServicio(actualizado);
+    });
   };
 
   const handleDeleteServiceFromCatalog = (id: string) => {
+    if (bloquearSiDemo('eliminar servicio')) return;
     setServicesCatalog(prev => prev.filter(s => s.id !== id));
     deleteServiceCatalogItemFromSupabase(id);
+    // El concepto no se borra (cargos históricos): se desactiva.
+    void desactivarConceptoDeCatalogo(id).catch(() => {});
   };
 
   const handleUpdateServicesCatalog = (updatedServices: ServiceCatalogItem[]) => {
+    if (bloquearSiDemo('guardar catálogo de servicios')) return;
     setServicesCatalog(updatedServices);
     updatedServices.forEach(item => {
-      updateServiceCatalogItemInSupabase(item.id, item);
+      updateServiceCatalogItemInSupabase(item.id, item).then(res => {
+        if (res.success) sincronizarConceptoDeServicio(item);
+      });
     });
   };
 
   const handleAdjustStock = (productId: string, newStock: number, reason: string) => {
+    if (bloquearSiDemo('ajustar inventario')) return;
     const product = products.find(p => p.id === productId);
     if (!product) return;
     const { updatedProduct } = recordStockAdjustment(product, newStock, reason);
     setProducts(products.map(p => p.id === productId ? updatedProduct : p));
     upsertProductToSupabase(updatedProduct).then(res => {
-      if (res.success) adoptarUuidEnSesion(productId, res.id);
+      if (res.success) {
+        adoptarUuidEnSesion(productId, res.id);
+        sincronizarConceptoDeProducto(res.id ? { ...updatedProduct, id: res.id } : updatedProduct);
+      }
     });
   };
 
   const handleBulkUpdateProducts = (updatedProducts: Product[]) => {
+    if (bloquearSiDemo('guardar productos')) return;
     setProducts(updatedProducts);
     updatedProducts.forEach(p => {
       upsertProductToSupabase(p).then(res => {
-        if (res.success) adoptarUuidEnSesion(p.id, res.id);
+        if (res.success) {
+          adoptarUuidEnSesion(p.id, res.id);
+          sincronizarConceptoDeProducto(res.id ? { ...p, id: res.id } : p);
+        }
       });
     });
   };
@@ -1322,7 +1589,10 @@ export const App: React.FC = () => {
     ownerPhone?: string;
     weightKg?: number;
     alerts?: string[];
+    /** uuid del tutor existente elegido: se reutiliza su fila. */
+    ownerId?: string;
   }) => {
+    if (bloquearSiDemo('crear paciente')) return;
     const newPat = createNewPatientRecord(patientData);
     const res = await insertPatientToSupabase(newPat);
     if (res.success) {
@@ -1362,7 +1632,10 @@ export const App: React.FC = () => {
       const nextProducts = processStockReceiptFromBill(bill, prevProducts);
       nextProducts.forEach(p => {
         upsertProductToSupabase(p).then(res => {
-          if (res.success) adoptarUuidEnSesion(p.id, res.id);
+          if (res.success) {
+            adoptarUuidEnSesion(p.id, res.id);
+            sincronizarConceptoDeProducto(res.id ? { ...p, id: res.id } : p);
+          }
         });
       });
       return nextProducts;
@@ -1370,6 +1643,7 @@ export const App: React.FC = () => {
   };
 
   const handleAddSupplierBill = async (billData: Omit<SupplierBill, 'id'>) => {
+    if (bloquearSiDemo('guardar factura de proveedor')) return;
     const bill = createSupplierBillRecord(billData);
     setSupplierBills([bill, ...supplierBills]);
 
@@ -1390,6 +1664,7 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateSupplierBill = async (id: string, billData: Omit<SupplierBill, 'id'>) => {
+    if (bloquearSiDemo('actualizar factura de proveedor')) return;
     setSupplierBills(prev => prev.map(b => b.id === id ? { ...billData, id } : b));
     
     const updatedBill = { ...billData, id };
@@ -1407,6 +1682,7 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteSupplierBill = async (id: string) => {
+    if (bloquearSiDemo('eliminar factura de proveedor')) return;
     const target = supplierBills.find(b => b.id === id);
     const invNum = target ? target.invoiceNumber : undefined;
     const fullInvNum = target ? formatInvoiceFullNumber(target) : undefined;
@@ -1428,6 +1704,7 @@ export const App: React.FC = () => {
   };
 
   const handleAddSupplierQuote = (quoteData: Omit<SupplierQuote, 'id'>) => {
+    if (bloquearSiDemo('guardar cotización')) return;
     const quote = createSupplierQuoteRecord(quoteData);
     setSupplierQuotes([quote, ...supplierQuotes]);
     insertSupplierQuoteToSupabase(quote).then(res => {
@@ -1436,6 +1713,7 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateMonthlyBudget = (monthKey: string, budgetAmount: number) => {
+    if (bloquearSiDemo('guardar presupuesto')) return;
     setMonthlyBudgets(prev => ({
       ...prev,
       [monthKey]: budgetAmount
@@ -1443,6 +1721,7 @@ export const App: React.FC = () => {
   };
 
   const handleAddExpense = async (expenseData: Omit<ExpenseRecord, 'id'>) => {
+    if (bloquearSiDemo('registrar gasto')) return;
     const newExp = createExpenseRecord(expenseData);
     setExpenses([newExp, ...expenses]);
     const res = await insertExpenseToSupabase(newExp);
@@ -1458,6 +1737,7 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateExpense = async (id: string, updatedData: Omit<ExpenseRecord, 'id'>) => {
+    if (bloquearSiDemo('editar gasto')) return;
     setExpenses(prev => prev.map(e => e.id === id ? { ...updatedData, id } : e));
     await updateExpenseInSupabase(id, updatedData);
   };
@@ -1489,11 +1769,13 @@ export const App: React.FC = () => {
   }, [patients]);
 
   const handleDeleteExpense = async (id: string) => {
+    if (bloquearSiDemo('eliminar gasto')) return;
     setExpenses(prev => prev.filter(e => e.id !== id));
     await deleteExpenseFromSupabase(id);
   };
 
   const handleDuplicateExpense = (id: string) => {
+    if (bloquearSiDemo('duplicar gasto')) return;
     const target = expenses.find(e => e.id === id);
     if (!target) return;
     const duplicated = createExpenseRecord({
@@ -1513,6 +1795,7 @@ export const App: React.FC = () => {
   };
 
   const handleAddPayment = (paymentData: Omit<SupplierPayment, 'id'>) => {
+    if (bloquearSiDemo('registrar pago a proveedor')) return;
     const payment = createPaymentRecord(paymentData);
     setPayments(prevPayments => {
       const updatedPayments = [payment, ...prevPayments];
@@ -1559,6 +1842,7 @@ export const App: React.FC = () => {
     customInvoiceNumber?: string;
     terminalFolio?: string;
   }) => {
+    if (bloquearSiDemo('emitir cobro')) return;
     const pat = patients.find(p => p.id === data.patientId) || selectedPatient;
     const result = processCheckout({
       patientId: pat.id,
@@ -1627,17 +1911,73 @@ export const App: React.FC = () => {
     setActiveSubmodule(nav.submodule);
   };
 
+  // Avisos emergentes de toda la app (Sonner), en el tema actual.
+  const avisosEmergentes = (
+    <Toaster
+      theme={theme}
+      position="top-right"
+      richColors
+      closeButton
+      toastOptions={{
+        style: { fontFamily: 'inherit' },
+      }}
+    />
+  );
+
   if (isRestoringSession) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#1D4ED8] text-white">
-        <p className="text-sm font-semibold">Verificando sesión segura…</p>
-      </div>
+      <>
+        {avisosEmergentes}
+        <div className="flex min-h-screen items-center justify-center bg-[#1D4ED8] text-white">
+          <p className="text-sm font-semibold">Verificando sesión segura…</p>
+        </div>
+      </>
     );
   }
 
   if (!userSession) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <>
+        {avisosEmergentes}
+        <LoginPage onLoginSuccess={handleLoginSuccess} />
+      </>
+    );
   }
+
+  // Aviso permanente mientras se vean datos de ejemplo (demo) o falten
+  // datos reales (sin demo): nunca debe parecer información real.
+  const avisoDatos = MODO_DEMO_EXPLICITO ? (
+    <div
+      role="alert"
+      className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+    >
+      Datos de ejemplo (modo demo): lo que ves no es información real de la
+      clínica y no se guardará nada como real.
+      {coleccionesEjemplo.length > 0 && (
+        <span className="block font-normal">
+          Secciones de ejemplo: {coleccionesEjemplo.join(', ')}.
+        </span>
+      )}
+    </div>
+  ) : estadoCarga === 'sin-conexion' || estadoCarga === 'parcial' ? (
+    <div
+      role="alert"
+      className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 dark:border-red-700 dark:bg-red-950 dark:text-red-100"
+    >
+      <span>
+        {estadoCarga === 'sin-conexion'
+          ? 'Sin conexión con los datos reales: se muestran estados vacíos, sin datos de ejemplo. Verifica tu conexión y vuelve a entrar antes de guardar.'
+          : 'Algunas secciones no trajeron datos reales (tabla vacía o sin conexión) y se muestran vacías, sin datos de ejemplo. Verifica tu conexión antes de guardar.'}
+      </span>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-800"
+      >
+        Reintentar
+      </button>
+    </div>
+  ) : null;
 
   return (
     <div className="min-h-screen bg-surface-container-low text-on-surface flex flex-col font-body-md antialiased overflow-hidden dark:bg-slate-950 dark:text-slate-100">
@@ -1694,6 +2034,8 @@ export const App: React.FC = () => {
       }`}>
         {/* Dynamic Main Workspace Container */}
         <main className="flex-1 h-full overflow-hidden flex flex-col p-md bg-surface-container-low dark:bg-slate-950">
+          {avisosEmergentes}
+          {avisoDatos}
           <div className="flex-1 h-full overflow-hidden flex flex-col">
             {/* Module: Proveedores */}
             {activeModule === 'proveedores' && (
@@ -1924,6 +2266,8 @@ export const App: React.FC = () => {
                 servicesCatalog={servicesCatalog}
                 onCheckout={handleCheckout}
                 onNavigateToHistorial={() => setActiveSubmodule('historial-cobros')}
+                onServicioCatalogoSincronizado={handleServicioCatalogoSincronizado}
+                onProductoSincronizado={handleProductoSincronizado}
               />
             )}
 

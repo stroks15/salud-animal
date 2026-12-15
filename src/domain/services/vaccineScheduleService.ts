@@ -138,16 +138,91 @@ function ageInDays(birthDate: string, today: string): number {
   return Math.max(0, Math.floor((now - birth) / (1000 * 60 * 60 * 24)));
 }
 
+/** Normaliza un nombre de vacuna: minúsculas, sin acentos, espacios simples. */
+export function normalizarNombreVacuna(nombre?: string): string {
+  return (nombre || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Alias del catálogo real de la clínica hacia los componentes del esquema.
+ * El catálogo vende «SÉXTUPLE CANINA», «QUÍNTUPLE CANINA» y «ANTIRRÁBICA»,
+ * pero el esquema busca Parvovirus/Moquillo/Hepatitis/Leptospira/Rabia:
+ * sin este mapeo, un perro vacunado aparecía vencido/faltante.
+ *
+ * - Séxtuple (DHPP + Leptospira): cubre Parvovirus, Moquillo, Hepatitis
+ *   y Leptospira del esquema (la parainfluenza no es renglón del esquema).
+ * - Quíntuple (DHPP): cubre Parvovirus, Moquillo y Hepatitis; NO
+ *   Leptospira, que es justo el componente que agrega la séxtuple.
+ * - Antirrábica: es la vacuna contra la Rabia.
+ * Ninguna de las tres cubre Bordetella (opcional, se aplica aparte).
+ */
+const ALIAS_VACUNAS: { patron: RegExp; componentes: string[] }[] = [
+  {
+    patron: /\bsextuple\b|\b6 en 1\b|\bdhpp\+?l\b/,
+    componentes: ['Parvovirus', 'Moquillo', 'Hepatitis', 'Leptospira'],
+  },
+  {
+    patron: /\bquintuple\b|\b5 en 1\b|\bdhpp\b/,
+    componentes: ['Parvovirus', 'Moquillo', 'Hepatitis'],
+  },
+  {
+    patron: /\bantirrabic[ao]\b|\banti ?rabic[ao]\b/,
+    componentes: ['Rabia'],
+  },
+  // Sinónimos frecuentes en cartillas e historiales importados.
+  { patron: /\bparvovirosis\b|\bparvo\b/, componentes: ['Parvovirus'] },
+  { patron: /\bdistemper\b/, componentes: ['Moquillo'] },
+  { patron: /\bleptospirosis\b/, componentes: ['Leptospira'] },
+];
+
+/**
+ * Componentes del esquema que cubre una vacuna por su nombre comercial
+ * (p. ej. «SÉXTUPLE CANINA» → Parvovirus, Moquillo, Hepatitis,
+ * Leptospira). Devuelve [] si el nombre no es un alias conocido.
+ */
+export function componentesDeVacuna(nombreVacuna?: string): string[] {
+  const normalizado = normalizarNombreVacuna(nombreVacuna);
+  if (!normalizado) return [];
+  const componentes = new Set<string>();
+  for (const alias of ALIAS_VACUNAS) {
+    if (alias.patron.test(normalizado)) {
+      alias.componentes.forEach((c) => componentes.add(c));
+    }
+  }
+  return [...componentes];
+}
+
+/**
+ * ¿Una dosis registrada con `nombreVacuna` cubre el componente
+ * `componente` del esquema? Acepta coincidencia directa (sin acentos
+ * ni mayúsculas) y los alias del catálogo (séxtuple/quíntuple/
+ * antirrábica).
+ */
+export function vacunaCubreComponente(
+  nombreVacuna: string | undefined,
+  componente: string
+): boolean {
+  const nombre = normalizarNombreVacuna(nombreVacuna);
+  const buscado = normalizarNombreVacuna(componente);
+  if (!nombre || !buscado) return false;
+  if (nombre.includes(buscado)) return true;
+  return componentesDeVacuna(nombre).some(
+    (c) => normalizarNombreVacuna(c) === buscado
+  );
+}
+
 function findLatestDoseByName(
   doses: VaccineDosis[],
   patientId: string,
   name: string
 ): VaccineDosis | undefined {
-  const needle = name.toLowerCase().trim();
   const matches = doses.filter(
-    (d) =>
-      d.patientId === patientId &&
-      (d.vaccineName || '').toLowerCase().includes(needle)
+    (d) => d.patientId === patientId && vacunaCubreComponente(d.vaccineName, name)
   );
   if (matches.length === 0) return undefined;
   return [...matches].sort((a, b) =>
