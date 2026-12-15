@@ -490,6 +490,7 @@ export interface CamposConsultaPos {
   recomendaciones?: string;
   /** uuid real de la cita en salud_animal_turnos_clinica (no 'app-...'). */
   proximaCitaId?: string;
+  citaId?: string;
   /** user_key del veterinario, si la UI lo conoce; si no, se resuelve
    *  desde la sesión de Supabase Auth. */
   veterinarioUserKey?: string;
@@ -611,18 +612,27 @@ export async function actualizarConsultaClinicaReciente(
         ultimoError = error.message;
       } else if (data && data.length > 0) {
         const noteId = String((data[0] as Record<string, unknown>).id);
-        const { error: updError } = await supabase
+        const payload: Record<string, unknown> = {
+          sintomas: campos.sintomas || null,
+          recomendaciones: campos.recomendaciones || null,
+          // FK uuid a turnos_clinica: un id local ('app-...') va null.
+          proxima_cita_id: uuidONull(campos.proximaCitaId),
+          cita_id: uuidONull(campos.citaId),
+          veterinario_user_key: veterinario.veterinario_user_key,
+          veterinario_nombre: veterinario.veterinario_nombre,
+          veterinario_cedula: veterinario.veterinario_cedula
+        };
+        let { error: updError } = await supabase
           .from('salud_animal_consultas_clinicas')
-          .update({
-            sintomas: campos.sintomas || null,
-            recomendaciones: campos.recomendaciones || null,
-            // FK uuid a turnos_clinica: un id local ('app-...') va null.
-            proxima_cita_id: uuidONull(campos.proximaCitaId),
-            veterinario_user_key: veterinario.veterinario_user_key,
-            veterinario_nombre: veterinario.veterinario_nombre,
-            veterinario_cedula: veterinario.veterinario_cedula
-          })
+          .update(payload)
           .eq('id', noteId);
+        if (updError && /cita_id|42703|PGRST204|could not find/i.test(updError.message || '')) {
+          delete payload.cita_id;
+          ({ error: updError } = await supabase
+            .from('salud_animal_consultas_clinicas')
+            .update(payload)
+            .eq('id', noteId));
+        }
         if (updError) return { success: false, error: updError.message };
         return { success: true, id: noteId };
       }

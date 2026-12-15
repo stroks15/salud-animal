@@ -61,6 +61,16 @@ export function extractErrorMessage(error: any): string | undefined {
   return formatUserFriendlyErrorMessage(error);
 }
 
+function esErrorColumnaFaltante(error: any): boolean {
+  const text = `${error?.code || ''} ${error?.message || ''} ${error?.details || ''}`.toLowerCase();
+  return text.includes('42703') || text.includes('pgrst204') || text.includes('could not find') || text.includes('column') && text.includes('does not exist');
+}
+function sinColumnas(payload: any, columnas: string[]): any {
+  const copia = { ...payload };
+  columnas.forEach((c) => delete copia[c]);
+  return copia;
+}
+
 // =============================================================================
 // MAPPERS: Transform DB View Rows to Domain Models
 // =============================================================================
@@ -108,7 +118,8 @@ export function mapRowToClinicalNote(row: any): ClinicalNote {
     // Columnas nuevas de la migración 0005 (la vista las trae al final).
     sintomas: row.sintomas || undefined,
     recomendaciones: row.recomendaciones || undefined,
-    proximaCitaId: row.proximaCitaId || row.proxima_cita_id || undefined
+    proximaCitaId: row.proximaCitaId || row.proxima_cita_id || undefined,
+    citaId: row.citaId || row.cita_id || undefined
   };
 }
 
@@ -142,24 +153,36 @@ export function mapRowToVaccineDosis(row: any): VaccineDosis {
 }
 
 export function mapRowToMedicalAppointment(row: any): MedicalAppointment {
+  const durationMinutes = Number(row.durationMinutes ?? row.duracion_min ?? 60) || 60;
+  const time = String(row.time || row.hora || '').slice(0, 5);
+  const [hh, mm] = time.split(':').map(Number);
+  const endMinutes = (Number.isFinite(hh) ? hh : 0) * 60 + (Number.isFinite(mm) ? mm : 0) + durationMinutes;
+  const endTime = row.endTime || `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
+  const sources = ['whatsapp', 'pagina', 'portal', 'veterinario', 'telefono', 'presencial'];
   return {
     id: String(row.id || ''),
-    // La vista real expone patientId/date/time/status/vetName como
-    // alias de paciente_id/fecha/hora/estado/veterinario.
     patientId: String(row.patientId || row.paciente_id || ''),
-    patientName: String(row.patientName || row.patient_name || 'Paciente'),
-    species: row.species || 'Canino',
-    breed: String(row.breed || ''),
-    ownerName: String(row.ownerName || row.owner_name || 'Tutor'),
+    patientName: String(row.patientName || row.mascota_nombre || row.patient_name || 'Paciente'),
+    species: row.species || row.especie || 'Canino',
+    breed: String(row.breed || row.raza || ''),
+    ownerName: String(row.ownerName || row.tutor_nombre || row.owner_name || 'Tutor'),
     vetName: String(row.vetName || row.veterinario || ''),
     date: String(row.date || row.fecha || ''),
-    time: String(row.time || row.hora || ''),
+    time,
+    endTime,
     reason: String(row.reason || row.motivo || ''),
     status: row.status || row.estado || 'pending',
     notes: row.notes || row.notas || undefined,
-    // Columnas reales de la migración 0004 (no existe "origen").
-    source: row.source === 'whatsapp' ? 'whatsapp' : row.source === 'pagina' ? 'pagina' : undefined,
-    whatsappPhone: row.whatsappPhone || row.whatsapp_phone || undefined
+    source: sources.includes(row.source) ? row.source : undefined,
+    whatsappPhone: row.whatsappPhone || row.whatsapp_phone || row.tutor_telefono || undefined,
+    durationMinutes,
+    tutorName: row.tutor_nombre || undefined,
+    tutorPhone: row.tutor_telefono || undefined,
+    petNameSnapshot: row.mascota_nombre || undefined,
+    speciesSnapshot: row.especie || undefined,
+    breedSnapshot: row.raza || undefined,
+    isProvisionalClient: Boolean(row.cliente_provisional),
+    publicFolio: row.folio_publico || undefined
   };
 }
 
@@ -387,7 +410,7 @@ export async function fetchClinicalNotesFromSupabase(): Promise<ClinicalNote[] |
 export async function fetchMedicalAppointmentsFromSupabase(): Promise<MedicalAppointment[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_turnos_clinica').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToMedicalAppointment);
   } catch {
     return null;
@@ -689,11 +712,22 @@ export async function insertClinicalNoteToSupabase(note: ClinicalNote): Promise<
     if (note.proximaCitaId !== undefined) {
       payload.proxima_cita_id = esUuidReal(note.proximaCitaId) ? note.proximaCitaId.trim() : null;
     }
-    const { data, error } = await supabase
+    if (note.citaId !== undefined) {
+      payload.cita_id = esUuidReal(note.citaId) ? note.citaId.trim() : null;
+    }
+    let { data, error } = await supabase
       .from('salud_animal_consultas_clinicas')
       .insert(payload)
       .select('id')
       .single();
+    if (error && esErrorColumnaFaltante(error)) {
+      // Compatibilidad mientras 0005/0006 no estén aplicadas.
+      ({ data, error } = await supabase
+        .from('salud_animal_consultas_clinicas')
+        .insert(sinColumnas(payload, ['sintomas', 'recomendaciones', 'proxima_cita_id', 'cita_id']))
+        .select('id')
+        .single());
+    }
     if (error) console.error('Supabase error inserting clinical note:', error);
     return {
       success: !error,
@@ -718,8 +752,15 @@ export async function updateClinicalNoteInSupabase(id: string, noteData: Partial
     if (noteData.prescription !== undefined) payload.tratamiento = noteData.prescription || null;
     if (noteData.sintomas !== undefined) payload.sintomas = noteData.sintomas || null;
     if (noteData.recomendaciones !== undefined) payload.recomendaciones = noteData.recomendaciones || null;
+    if (noteData.citaId !== undefined) payload.cita_id = esUuidReal(noteData.citaId) ? noteData.citaId.trim() : null;
+    if (noteData.proximaCitaId !== undefined) payload.proxima_cita_id = esUuidReal(noteData.proximaCitaId) ? noteData.proximaCitaId.trim() : null;
 
-    const { error } = await supabase.from('salud_animal_consultas_clinicas').update(payload).eq('id', id.trim());
+    let { error } = await supabase.from('salud_animal_consultas_clinicas').update(payload).eq('id', id.trim());
+    if (error && esErrorColumnaFaltante(error)) {
+      ({ error } = await supabase.from('salud_animal_consultas_clinicas')
+        .update(sinColumnas(payload, ['veterinario_nombre', 'sintomas', 'recomendaciones', 'cita_id', 'proxima_cita_id']))
+        .eq('id', id.trim()));
+    }
     if (error) console.error('Supabase error updating clinical note:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -760,15 +801,31 @@ export async function insertMedicalAppointmentToSupabase(appt: MedicalAppointmen
       motivo: appt.reason || 'Consulta',
       estado: appt.status || 'pending',
       notas: appt.notes || null,
-      source: appt.source === 'whatsapp' ? 'whatsapp' : 'pagina',
-      whatsapp_phone: appt.whatsappPhone || null
+      source: appt.source || 'veterinario',
+      whatsapp_phone: appt.whatsappPhone || appt.tutorPhone || null,
+      duracion_min: appt.durationMinutes || 60,
+      tutor_nombre: appt.tutorName || appt.ownerName || null,
+      tutor_telefono: appt.tutorPhone || appt.whatsappPhone || null,
+      mascota_nombre: appt.petNameSnapshot || appt.patientName || null,
+      especie: appt.speciesSnapshot || appt.species || null,
+      raza: appt.breedSnapshot || appt.breed || null,
+      cliente_provisional: Boolean(appt.isProvisionalClient)
     };
     if (esUuidReal(appt.id)) payload.id = appt.id.trim();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('salud_animal_turnos_clinica')
       .insert(payload)
       .select('id')
       .single();
+    if (error && (esErrorColumnaFaltante(error) || String(error.message || '').toLowerCase().includes('source'))) {
+      const compatible = sinColumnas(payload, ['duracion_min', 'tutor_nombre', 'tutor_telefono', 'mascota_nombre', 'especie', 'raza', 'cliente_provisional']);
+      if (!['pagina', 'whatsapp'].includes(compatible.source)) compatible.source = 'pagina';
+      ({ data, error } = await supabase
+        .from('salud_animal_turnos_clinica')
+        .insert(compatible)
+        .select('id')
+        .single());
+    }
     if (error) console.error('Supabase error inserting medical appointment:', error);
     return {
       success: !error,
@@ -834,8 +891,16 @@ export async function updateMedicalAppointmentInSupabase(
     if (updates.vetName) payload.veterinario = updates.vetName;
     if (updates.reason) payload.motivo = updates.reason;
     if (updates.notes !== undefined) payload.notas = updates.notes || null;
+    if (updates.durationMinutes !== undefined) payload.duracion_min = updates.durationMinutes;
+    if (updates.source !== undefined) payload.source = updates.source;
+    if (updates.whatsappPhone !== undefined) payload.whatsapp_phone = updates.whatsappPhone || null;
 
-    const { error } = await supabase.from('salud_animal_turnos_clinica').update(payload).eq('id', id.trim());
+    let { error } = await supabase.from('salud_animal_turnos_clinica').update(payload).eq('id', id.trim());
+    if (error && (esErrorColumnaFaltante(error) || String(error.message || '').toLowerCase().includes('source'))) {
+      const compatible = sinColumnas(payload, ['duracion_min']);
+      if (compatible.source && !['pagina', 'whatsapp'].includes(compatible.source)) compatible.source = 'pagina';
+      ({ error } = await supabase.from('salud_animal_turnos_clinica').update(compatible).eq('id', id.trim()));
+    }
     if (error) console.error('Supabase error updating medical appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {

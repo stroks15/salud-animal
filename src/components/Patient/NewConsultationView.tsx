@@ -36,8 +36,12 @@ interface NewConsultationViewProps {
     recomendaciones?: string;
     /** Cita real de seguimiento creada desde la consulta (migración 0005). */
     proximaCitaId?: string;
+    /** Cita atendida que originó esta consulta (migración 0006). */
+    citaId?: string;
   }) => void;
   currentVetName?: string;
+  appointmentId?: string;
+  initialReason?: string;
 }
 
 export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
@@ -45,7 +49,9 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
   selectedPatient,
   onCancel,
   onSaveConsultation,
-  currentVetName = 'Veterinaria'
+  currentVetName = 'Veterinaria',
+  appointmentId,
+  initialReason
 }) => {
   const [targetPatientId, setTargetPatientId] = useState<string>(selectedPatient.id);
   const [vetName, setVetName] = useState(currentVetName || 'Veterinaria');
@@ -53,7 +59,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
   // cédula registrada, la receta usa la de referencia del PDF oficial
   // (migración 0005) y veterinario_cedula queda null en la base.
   const [vetLicenseNumber, setVetLicenseNumber] = useState('');
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(initialReason ? `Motivo de la cita: ${initialReason}\n` : '');
   const [notesError, setNotesError] = useState(false);
   const [showPrescription, setShowPrescription] = useState(false);
   const [prescriptionText, setPrescriptionText] = useState('');
@@ -136,6 +142,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
     sintomas?: string;
     recomendaciones?: string;
     proximaCitaId?: string;
+    citaId?: string;
   }) => {
     void (async () => {
       // Modo local: paciente sin uuid de Supabase (datos demo) no
@@ -177,6 +184,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
           sintomas: data.sintomas,
           recomendaciones: data.recomendaciones,
           proximaCitaId: data.proximaCitaId,
+          citaId: data.citaId,
           veterinarioUserKey: loadSavedUserSession()?.username,
           veterinarioNombre: vetName
         });
@@ -284,7 +292,8 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
       attachmentUrls: uploadedAttachmentUrls.length > 0 ? uploadedAttachmentUrls : undefined,
       sintomas: sintomas.trim() || undefined,
       recomendaciones: recomendaciones.trim() || undefined,
-      proximaCitaId
+      proximaCitaId,
+      citaId: appointmentId
     };
 
     if (hasGeneratedPrescription) {

@@ -82,6 +82,8 @@ export interface ClinicalNote {
    * de una fecha suelta: esta cita sí existe en la agenda.
    */
   proximaCitaId?: string;
+  /** Cita atendida que originó la consulta (migración 0006, columna `cita_id`). */
+  citaId?: string;
 }
 
 export interface TutorAccountMovement {
@@ -136,10 +138,19 @@ export interface MedicalAppointment {
   reason: string;
   status: MedicalAppointmentStatus;
   notes?: string;
-  /** Origen de la cita: creada desde la página/agenda o por el bot de WhatsApp. */
-  source?: 'whatsapp' | 'pagina';
+  /** Origen de la cita en la agenda única. `pagina` se conserva por compatibilidad. */
+  source?: 'whatsapp' | 'pagina' | 'portal' | 'veterinario' | 'telefono' | 'presencial';
   /** Teléfono de WhatsApp del tutor (normalizado, solo dígitos con código MX 52). */
   whatsappPhone?: string;
+  durationMinutes?: number;
+  /** Snapshot para clientes provisionales del portal/WhatsApp sin paciente vinculado. */
+  tutorName?: string;
+  tutorPhone?: string;
+  petNameSnapshot?: string;
+  speciesSnapshot?: string;
+  breedSnapshot?: string;
+  isProvisionalClient?: boolean;
+  publicFolio?: string;
 }
 
 export interface GroomingService {

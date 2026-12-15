@@ -39,6 +39,7 @@ interface AgendaViewProps {
   onUpdateGroomingAppointment?: (id: string, updates: Partial<GroomingAppointment>) => void;
   onDeleteGroomingAppointment?: (id: string) => void;
   onNavigateToBilling?: (patientId: string, serviceName: string, amount: number) => void;
+  onStartConsultation?: (appointment: MedicalAppointment) => void;
   fixedMode?: 'medica' | 'peluqueria';
   initialPatientId?: string;
   initialReason?: string;
@@ -62,6 +63,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   onUpdateGroomingAppointment,
   onDeleteGroomingAppointment,
   onNavigateToBilling,
+  onStartConsultation,
   fixedMode,
   initialPatientId,
   initialReason,
@@ -1176,9 +1178,29 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               );
             })()}
 
-            {/* Quick Actions: Completar sin cobrar o Cobrar */}
+            {detailModal.mode === 'medica' && (detailModal.appointment as MedicalAppointment).isProvisionalClient && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
+                Cliente provisional del portal/WhatsApp: verifica tutor y mascota y vincúlalos a una ficha antes de iniciar la consulta. No se vinculó automáticamente para evitar duplicados.
+              </div>
+            )}
+
+            {/* Quick Actions: consulta, completar sin cobrar o cobrar */}
             {detailModal.appointment.status !== 'completed' && (
-              <div className="flex items-center gap-2 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+              <div className="flex flex-wrap items-center gap-2 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
+                {detailModal.mode === 'medica' && onStartConsultation && (
+                  <button
+                    type="button"
+                    disabled={!(detailModal.appointment as MedicalAppointment).patientId}
+                    onClick={() => {
+                      onStartConsultation(detailModal.appointment as MedicalAppointment);
+                      setDetailModal(null);
+                    }}
+                    className="flex-1 min-w-[150px] bg-[#2563EB] hover:bg-[#1D4ED8] disabled:bg-slate-300 disabled:cursor-not-allowed text-white px-3 py-1.5 rounded-lg font-label-md text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">stethoscope</span>
+                    Iniciar consulta
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
