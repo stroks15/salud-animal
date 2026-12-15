@@ -19,7 +19,7 @@
 --     RLS; 10 tablas con políticas ALL permisivas sa_all_*; bucket
 --     veterinaria-archivos público con políticas anon.
 --   · Roles SOLO desde app_metadata.role:
---     admin | administrador | master | veterinario | recepcion | staff.
+--     maestro | admin | administrador | master | veterinario | recepcion | staff.
 --     NUNCA user_metadata (lo edita el propio usuario).
 --
 -- Reglas de negocio implementadas:
@@ -96,7 +96,7 @@ STABLE
 SET search_path = public, extensions, pg_temp
 AS $$
   SELECT public.salud_animal_rol_actual()
-         IN ('admin', 'administrador', 'master', 'veterinario', 'recepcion', 'staff')
+         IN ('maestro', 'admin', 'administrador', 'master', 'veterinario', 'recepcion', 'staff')
 $$;
 
 CREATE OR REPLACE FUNCTION public.salud_animal_es_admin()
@@ -105,7 +105,7 @@ LANGUAGE sql
 STABLE
 SET search_path = public, extensions, pg_temp
 AS $$
-  SELECT public.salud_animal_rol_actual() IN ('admin', 'administrador', 'master')
+  SELECT public.salud_animal_rol_actual() IN ('maestro', 'admin', 'administrador', 'master')
 $$;
 
 -- Normaliza teléfono MX a 10 dígitos: quita no-dígitos y prefijos 52 / 521.
@@ -3112,7 +3112,7 @@ COMMIT;
 --         WHERE pg_depend.refobjid = 'public.vw_turnos'::regclass
 --           AND dependent_view.relname <> 'vw_turnos';
 --   [ ] Confirmar que TODO el personal tiene app_metadata.role válido
---       (admin/administrador/master/veterinario/recepcion/staff). Sin rol,
+--       (maestro/admin/administrador/master/veterinario/recepcion/staff). Sin rol,
 --       la sesión authenticated pierde acceso a salud_animal_*.
 --       Asignar rol es tarea de dashboard/service_role, p. ej. (NO ejecutar
 --       a ciegas; sustituir el UUID y el rol):
