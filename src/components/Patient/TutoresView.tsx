@@ -23,6 +23,12 @@ import { getEffectiveAppointmentStatus } from '../../domain/services/agendaServi
 interface TutoresViewProps {
   patients: Patient[];
   onUpdatePatients: (updatedPatients: Patient[]) => void;
+  /**
+   * Adopta en la sesión el uuid que genera la base (SyncResult.id /
+   * SyncResult.ownerId) reemplazando el id local y sus referencias.
+   * Lo provee App; sin él, el registro conserva su id local (modo local).
+   */
+  onAdoptUuid?: (idLocal: string, uuid?: string) => void;
   receipts?: BillReceipt[];
   medicalAppointments?: MedicalAppointment[];
   groomingAppointments?: GroomingAppointment[];
@@ -32,6 +38,7 @@ interface TutoresViewProps {
 export const TutoresView: React.FC<TutoresViewProps> = ({
   patients,
   onUpdatePatients,
+  onAdoptUuid,
   receipts = [],
   medicalAppointments = [],
   groomingAppointments = [],
@@ -203,10 +210,21 @@ export const TutoresView: React.FC<TutoresViewProps> = ({
     setShowEditModal(false);
 
     // 4. Persist to Supabase DB
-    await updateTutorInSupabase(ownerId, newName, newPhone, newAddr);
+    const tutorRes = await updateTutorInSupabase(ownerId, newName, newPhone, newAddr);
+    if (tutorRes.success) {
+      onAdoptUuid?.(ownerId, tutorRes.id);
+    }
 
     if (addedPet) {
-      await insertPatientToSupabase(addedPet);
+      const petRes = await insertPatientToSupabase(addedPet);
+      if (petRes.success) {
+        // Adopción del uuid de la mascota nueva y del tutor: si el
+        // ownerId era local, insertPatientToSupabase creó la fila del
+        // tutor y devuelve su uuid en ownerId; al adoptarlo, todas las
+        // mascotas de este tutor en la sesión quedan re-apuntadas.
+        onAdoptUuid?.(addedPet.id, petRes.id);
+        onAdoptUuid?.(ownerId, petRes.ownerId);
+      }
     }
 
     const matchingPets = updated.filter(p => p.ownerName.toLowerCase() === newName.toLowerCase());

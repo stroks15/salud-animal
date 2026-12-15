@@ -47,7 +47,7 @@ export function createNewPatientRecord(input: {
     id: 'patient-' + Date.now(),
     ownerId: 'owner-' + Date.now(),
     ownerName: input.ownerName,
-    ownerPhone: input.ownerPhone || '+54 9 11 0000-0000',
+    ownerPhone: input.ownerPhone || '+52 55 0000 0000',
     name: input.name,
     species: input.species,
     breed: input.breed,

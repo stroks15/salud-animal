@@ -7,15 +7,19 @@
 /**
  * Normaliza un teléfono mexicano para wa.me.
  * - Quita todo lo que no sea dígito.
- * - Si quedan 10 dígitos (número local), antepone `521` (México + móvil).
- * - Si ya empieza con `52` (12 dígitos) o `521` (13 dígitos), se usa tal cual.
+ * - Si quedan 10 dígitos (número local), antepone `52` (México), igual
+ *   que el resto del sistema (PrescriptionModal, whatsappSyncService).
+ * - Si ya empieza con `52` (12 dígitos), se usa tal cual.
+ * - Un número con `521` + 10 dígitos (13 dígitos, formato móvil antiguo)
+ *   se normaliza a `52` + 10 dígitos.
  * - Sin dígitos o con menos de 10 dígitos, devuelve '' (número no válido).
  */
 export function normalizeMexicanPhone(phone?: string | null): string {
   if (!phone) return '';
   const digits = phone.replace(/\D/g, '');
   if (digits.length < 10) return '';
-  if (digits.length === 10) return `521${digits}`;
+  if (digits.length === 10) return `52${digits}`;
+  if (digits.length === 13 && digits.startsWith('521')) return `52${digits.slice(3)}`;
   return digits;
 }
 

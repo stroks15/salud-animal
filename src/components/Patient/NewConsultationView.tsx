@@ -1,11 +1,17 @@
 import React, { useState, useRef } from 'react';
-import { Patient } from '../../domain/types';
+import { Patient, MedicalAppointment } from '../../domain/types';
 import { formatAttachmentFileList, prepareConsultationPrescriptionText, shouldAutoTriggerPdfOnSave } from '../../domain/services/patientService';
-import { uploadConsultationAttachmentToSupabase, uploadPrescriptionToSupabase } from '../../domain/services/supabaseService';
+import { uploadConsultationAttachmentToSupabase, uploadPrescriptionToSupabase, insertMedicalAppointmentToSupabase } from '../../domain/services/supabaseService';
 import { formatDate } from '../../utils/dateUtils';
 import { AppNotificationModal } from '../Common/AppNotificationModal';
 import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
+import { calculateEndTime } from '../../domain/services/agendaService';
+import { agregarCargoACuenta, cargoAutomaticoConsulta, crearCuentaPos } from '../../domain/services/posService';
+import { actualizarConsultaClinicaReciente, esUuidValido, insertarCargoPos, insertarCuentaPos, obtenerConceptosPos } from '../../domain/services/posSupabase';
+import { loadSavedUserSession } from '../../domain/services/authService';
+import { ConsultaCopilotoPanel, type ProximaCitaElegida } from './ConsultaCopilotoPanel';
+import type { MedicamentoCatalogo } from '../../domain/services/copilotoService';
 
 import { PrescriptionModal } from './PrescriptionModal';
 
@@ -22,6 +28,14 @@ interface NewConsultationViewProps {
     prescriptionUrl?: string;
     attachments?: string[];
     attachmentUrls?: string[];
+    /** Síntomas observados (migración 0005). App.tsx los ignora por ahora;
+     *  se persisten con actualizarConsultaClinicaReciente (ver
+     *  docs/POS-ANTIFRAUDE-REACT.md). */
+    sintomas?: string;
+    /** Recomendaciones al tutor (migración 0005). */
+    recomendaciones?: string;
+    /** Cita real de seguimiento creada desde la consulta (migración 0005). */
+    proximaCitaId?: string;
   }) => void;
   currentVetName?: string;
 }
@@ -35,7 +49,10 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
 }) => {
   const [targetPatientId, setTargetPatientId] = useState<string>(selectedPatient.id);
   const [vetName, setVetName] = useState(currentVetName || 'Veterinaria');
-  const [vetLicenseNumber, setVetLicenseNumber] = useState('MP 8472-VET');
+  // Sin cédula de ejemplo: si el perfil del veterinario no tiene
+  // cédula registrada, la receta usa la de referencia del PDF oficial
+  // (migración 0005) y veterinario_cedula queda null en la base.
+  const [vetLicenseNumber, setVetLicenseNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [notesError, setNotesError] = useState(false);
   const [showPrescription, setShowPrescription] = useState(false);
@@ -46,6 +63,11 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [showPrescriptionModal, setShowPrescriptionModal] = useState(false);
   const [pendingConsultationData, setPendingConsultationData] = useState<any>(null);
+
+  // Campos estructurados nuevos (migración 0005): antes no existían.
+  const [sintomas, setSintomas] = useState('');
+  const [recomendaciones, setRecomendaciones] = useState('');
+  const [proximaCita, setProximaCita] = useState<ProximaCitaElegida | null>(null);
 
   React.useEffect(() => {
     if (currentVetName && currentVetName !== 'Carlos') {
@@ -102,6 +124,80 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
     type: 'success'
   });
 
+  // --- POS y campos estructurados (migración 0005) ---
+  // Al guardar la consulta se genera AUTOMÁTICAMENTE el cargo en una
+  // cuenta POS ligada al paciente, y los campos estructurados se escriben
+  // sobre la consulta recién guardada. App.tsx todavía genera el id de
+  // la nota en su propio handler, así que la escritura usa la consulta
+  // más reciente del paciente (con reintentos); el arreglo limpio está
+  // documentado en docs/POS-ANTIFRAUDE-REACT.md.
+  const persistirPosYCampos = (data: {
+    patientId: string;
+    sintomas?: string;
+    recomendaciones?: string;
+    proximaCitaId?: string;
+  }) => {
+    void (async () => {
+      // Modo local: paciente sin uuid de Supabase (datos demo) no
+      // intenta escribir ni la cuenta POS ni los campos de la consulta.
+      if (!esUuidValido(data.patientId)) return;
+      // trabajador/creado_por guardan el usuario/correo del login
+      // (user_key), no el nombre visible, como pide la migración 0005.
+      const usuarioClave = loadSavedUserSession()?.username || vetName;
+      try {
+        const conceptos = await obtenerConceptosPos();
+        const conceptoConsulta = conceptos.find((c) =>
+          c.nombre.toLowerCase().includes('consulta')
+        );
+        const precioConsulta = conceptoConsulta?.precioMxn ?? 0;
+        const base = crearCuentaPos({
+          patientId: data.patientId,
+          patientName: currentPatient.name,
+          ownerName: currentPatient.ownerName,
+          trabajador: usuarioClave,
+          folio: `CTA-${Date.now().toString().slice(-6)}`
+        });
+        const { cuenta, cargo } = agregarCargoACuenta(base, {
+          ...cargoAutomaticoConsulta({ precioConsulta, creadoPor: usuarioClave }),
+          conceptoId: conceptoConsulta?.id
+        });
+        const resCuenta = await insertarCuentaPos(cuenta);
+        // El cargo solo se inserta si la cuenta quedó en la base; si la
+        // cuenta quedó en modo local, el cargo también (sin FK rota).
+        if (resCuenta.success) {
+          await insertarCargoPos(cargo);
+        }
+      } catch {
+        // El cargo POS es un registro de control interno: si Supabase no
+        // está configurado o la migración 0005 no está aplicada, la
+        // consulta se guarda igual y el cargo queda pendiente.
+      }
+      try {
+        await actualizarConsultaClinicaReciente(data.patientId, {
+          sintomas: data.sintomas,
+          recomendaciones: data.recomendaciones,
+          proximaCitaId: data.proximaCitaId,
+          veterinarioUserKey: loadSavedUserSession()?.username,
+          veterinarioNombre: vetName
+        });
+      } catch {
+        // La consulta ya se guardó; los campos estructurados se pueden
+        // completar después desde la ficha del paciente.
+      }
+    })();
+  };
+
+  const resetForm = () => {
+    setNotes('');
+    setPrescriptionText('');
+    setShowPrescription(false);
+    setAttachedFiles([]);
+    setRawAttachedFiles([]);
+    setSintomas('');
+    setRecomendaciones('');
+    setProximaCita(null);
+  };
+
   const handleSave = async () => {
     if (!notes.trim()) {
       setNotesError(true);
@@ -140,6 +236,41 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
       }
     }
 
+    // Próxima cita REAL: se crea la cita en la agenda antes de guardar,
+    // para vincularla con proxima_cita_id (migración 0005). Si no se
+    // puede crear, la consulta se guarda igual, sin vínculo.
+    let proximaCitaId: string | undefined;
+    if (proximaCita) {
+      const citaId = `app-${Date.now()}`;
+      const nuevaCita: MedicalAppointment = {
+        id: citaId,
+        patientId: currentPatient.id,
+        patientName: currentPatient.name,
+        species: currentPatient.species,
+        breed: currentPatient.breed,
+        ownerName: currentPatient.ownerName,
+        vetName,
+        date: proximaCita.date,
+        time: proximaCita.time,
+        endTime: calculateEndTime(proximaCita.time, 60),
+        reason: proximaCita.reason,
+        status: 'pending',
+        source: 'pagina'
+      };
+      const resCita = await insertMedicalAppointmentToSupabase(nuevaCita);
+      if (resCita.success && resCita.id) {
+        // proxima_cita_id es FK uuid a turnos_clinica: se guarda el
+        // uuid real que generó la base, nunca el id local 'app-...'.
+        proximaCitaId = resCita.id;
+      } else {
+        setModalNotif({
+          isOpen: true,
+          message: 'La próxima cita no se pudo crear en la agenda. La consulta se guardó sin vínculo de seguimiento.',
+          type: 'warning'
+        });
+      }
+    }
+
     setIsUploading(false);
 
     const dataToSave = {
@@ -150,7 +281,10 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
       prescription: finalPrescription,
       prescriptionUrl: finalPrescriptionUrl,
       attachments: uploadedAttachments.length > 0 ? uploadedAttachments : undefined,
-      attachmentUrls: uploadedAttachmentUrls.length > 0 ? uploadedAttachmentUrls : undefined
+      attachmentUrls: uploadedAttachmentUrls.length > 0 ? uploadedAttachmentUrls : undefined,
+      sintomas: sintomas.trim() || undefined,
+      recomendaciones: recomendaciones.trim() || undefined,
+      proximaCitaId
     };
 
     if (hasGeneratedPrescription) {
@@ -158,29 +292,41 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
       setShowPrescriptionModal(true);
     } else {
       onSaveConsultation(dataToSave);
-      setNotes('');
-      setPrescriptionText('');
-      setShowPrescription(false);
-      setAttachedFiles([]);
-      setRawAttachedFiles([]);
+      persistirPosYCampos(dataToSave);
+      resetForm();
     }
   };
 
   const handleConfirmSave = () => {
     if (pendingConsultationData) {
       onSaveConsultation(pendingConsultationData);
+      persistirPosYCampos(pendingConsultationData);
     }
     setShowPrescriptionModal(false);
     setPendingConsultationData(null);
-    setNotes('');
-    setPrescriptionText('');
-    setShowPrescription(false);
-    setAttachedFiles([]);
-    setRawAttachedFiles([]);
+    resetForm();
   };
 
   const handleCloseNotif = () => {
     setModalNotif({ isOpen: false, message: '', type: 'success' });
+  };
+
+  // Autocompletado: al elegir un medicamento se autocompleta su
+  // presentación, concentración y dosis habitual en la receta.
+  const handleMedicamentoSeleccionado = (med: MedicamentoCatalogo) => {
+    const linea = [
+      med.nombre,
+      med.presentacion,
+      med.concentracion,
+      med.dosisHabitual ? `Dosis habitual: ${med.dosisHabitual}` : ''
+    ].filter(Boolean).join(' — ');
+    setShowPrescription(true);
+    setPrescriptionText((prev) => (prev.trim() ? `${prev.trim()}\n${linea}` : linea));
+  };
+
+  const handleEnviarAReceta = (texto: string) => {
+    setShowPrescription(true);
+    setPrescriptionText((prev) => (prev.trim() ? `${prev.trim()}\n${texto}` : texto));
   };
 
   return (
@@ -231,12 +377,12 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
               />
             </div>
             <div className="flex items-center gap-xs">
-              <label className="font-label-md text-on-surface-variant text-[10px] font-medium">Matrícula:</label>
+              <label className="font-label-md text-on-surface-variant text-[10px] font-medium">Cédula profesional:</label>
               <input
                 type="text"
                 value={vetLicenseNumber}
                 onChange={(e) => setVetLicenseNumber(e.target.value)}
-                placeholder=""
+                placeholder="Del perfil; si no, referencia"
                 className="bg-surface-container border border-outline-variant/80 rounded-lg py-1 px-2.5 text-on-surface font-semibold text-xs outline-none focus:ring-2 focus:ring-secondary shadow-xs w-32"
               />
             </div>
@@ -269,6 +415,36 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
           )}
         </div>
 
+        {/* Síntomas y recomendaciones (recuadros nuevos, migración 0005) */}
+        <div className="shrink-0 grid grid-cols-1 md:grid-cols-2 gap-md">
+          <div className="flex flex-col gap-1">
+            <label className="font-label-md text-xs text-primary font-semibold">
+              Síntomas observados
+            </label>
+            <AutoResizeTextarea
+              value={sintomas}
+              onChange={(e) => setSintomas(e.target.value)}
+              minRows={2}
+              maxRows={8}
+              placeholder="Lo observado en el paciente: vómito, diarrea, tos, letargo..."
+              className="w-full bg-surface-container border border-outline-variant/80 text-on-surface font-body-md text-sm p-md rounded-xl outline-none transition-all focus:bg-surface focus:ring-2 focus:ring-secondary placeholder:text-on-surface-variant/70 font-normal leading-relaxed shadow-xs"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="font-label-md text-xs text-primary font-semibold">
+              Recomendaciones al tutor
+            </label>
+            <AutoResizeTextarea
+              value={recomendaciones}
+              onChange={(e) => setRecomendaciones(e.target.value)}
+              minRows={2}
+              maxRows={8}
+              placeholder="Reposo, dieta, cuidados en casa, signos de alarma..."
+              className="w-full bg-surface-container border border-outline-variant/80 text-on-surface font-body-md text-sm p-md rounded-xl outline-none transition-all focus:bg-surface focus:ring-2 focus:ring-secondary placeholder:text-on-surface-variant/70 font-normal leading-relaxed shadow-xs"
+            />
+          </div>
+        </div>
+
         {/* Prescription section (Optional toggle) */}
         {showPrescription && (
           <div className="shrink-0 flex flex-col gap-1 bg-surface-container-low p-md rounded-xl border border-secondary/50 shadow-xs">
@@ -286,6 +462,17 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
             />
           </div>
         )}
+
+        {/* Copiloto, autocompletado de medicamentos y próxima cita */}
+        <div className="shrink-0">
+          <ConsultaCopilotoPanel
+            patient={currentPatient}
+            sintomas={sintomas}
+            onMedicamentoSeleccionado={handleMedicamentoSeleccionado}
+            onEnviarAReceta={handleEnviarAReceta}
+            onProximaCitaElegida={setProximaCita}
+          />
+        </div>
 
         {/* Drag & Drop File Upload Zone */}
         <div className="flex-1 flex flex-col min-h-0 gap-xs">
@@ -395,6 +582,9 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
         vetName={vetName}
         vetLicenseNumber={vetLicenseNumber}
         prescriptionText={prepareConsultationPrescriptionText(notes, prescriptionText)}
+        sintomas={sintomas.trim() || undefined}
+        recomendaciones={recomendaciones.trim() || undefined}
+        proximaCita={proximaCita || undefined}
       />
     </div>
   );

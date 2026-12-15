@@ -66,19 +66,25 @@ export function extractErrorMessage(error: any): string | undefined {
 // =============================================================================
 
 export function mapRowToPatient(row: any): Patient {
+  // Vista vw_pacientes (alias en inglés) o tabla real
+  // salud_animal_pacientes (tutor_id, nombre, especie, raza, sexo,
+  // fecha_nacimiento, peso_kg). La tabla real no tiene foto, estado,
+  // alertas, historial de peso ni vacunas requeridas: la vista los
+  // devuelve como valores fijos (photoUrl NULL, status 'active', etc.).
   return {
     id: String(row.id || ''),
-    ownerId: String(row.ownerId || row.owner_id || ''),
+    ownerId: String(row.ownerId || row.tutor_id || row.owner_id || ''),
     ownerName: String(row.ownerName || row.owner_name || 'Tutor no especificado'),
     ownerPhone: row.ownerPhone || row.owner_phone || '',
-    name: String(row.name || ''),
-    species: row.species || 'Canino',
-    breed: String(row.breed || ''),
-    sex: row.sex || 'Macho',
-    birthDate: String(row.birthDate || row.birth_date || ''),
+    address: row.address || row.direccion || undefined,
+    name: String(row.name || row.nombre || ''),
+    species: row.species || row.especie || 'Canino',
+    breed: String(row.breed || row.raza || ''),
+    sex: row.sex || row.sexo || 'Macho',
+    birthDate: String(row.birthDate || row.fecha_nacimiento || row.birth_date || ''),
     photoUrl: row.photoUrl || row.photo_url || undefined,
     status: row.status || 'active',
-    weightKg: Number(row.weightKg ?? row.weight_kg ?? 0),
+    weightKg: Number(row.weightKg ?? row.peso_kg ?? row.weight_kg ?? 0),
     alerts: Array.isArray(row.alerts) ? row.alerts : [],
     weightHistory: Array.isArray(row.weightHistory) ? row.weightHistory : (Array.isArray(row.weight_history) ? row.weight_history : []),
     requiredVaccines: Array.isArray(row.requiredVaccines || row.required_vaccines) ? (row.requiredVaccines || row.required_vaccines) : []
@@ -88,35 +94,49 @@ export function mapRowToPatient(row: any): Patient {
 export function mapRowToClinicalNote(row: any): ClinicalNote {
   return {
     id: String(row.id || ''),
-    patientId: String(row.patientId || row.patient_id || ''),
-    date: String(row.date || new Date().toISOString()),
-    vetName: String(row.vetName || row.vet_name || ''),
-    notes: String(row.notes || ''),
-    prescription: row.prescription || undefined,
+    // La vista real expone patientId (paciente_id) y date (fecha).
+    patientId: String(row.patientId || row.paciente_id || ''),
+    date: String(row.date || row.fecha || new Date().toISOString()),
+    // vetName = veterinario_nombre (migración 0005); antes era NULL fijo.
+    vetName: String(row.vetName || row.veterinario_nombre || ''),
+    vetLicenseNumber: row.veterinarioCedula || row.veterinario_cedula || undefined,
+    notes: String(row.notes || row.diagnostico || ''),
+    prescription: row.prescription || row.tratamiento || undefined,
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
     attachmentUrls: Array.isArray(row.attachmentUrls || row.attachment_urls) ? (row.attachmentUrls || row.attachment_urls) : undefined,
-    prescriptionUrl: row.prescriptionUrl || row.prescription_url || undefined
+    prescriptionUrl: row.prescriptionUrl || row.prescription_url || undefined,
+    // Columnas nuevas de la migración 0005 (la vista las trae al final).
+    sintomas: row.sintomas || undefined,
+    recomendaciones: row.recomendaciones || undefined,
+    proximaCitaId: row.proximaCitaId || row.proxima_cita_id || undefined
   };
 }
 
 export function mapRowToVaccineCatalogItem(row: any): VaccineCatalogItem {
+  // Tabla real salud_animal_vacunas_catalogo: nombre, descripcion,
+  // especie, dosis_recomendadas, intervalo_dias, precio. No existen
+  // name ni frequency_days (esquema del repo); fetchVaccineCatalog lee
+  // la tabla directa, así que este respaldo es el camino normal.
   return {
     id: String(row.id || ''),
-    name: String(row.name || ''),
-    frequencyDays: Number(row.frequencyDays ?? row.frequency_days ?? 365)
+    name: String(row.name || row.nombre || ''),
+    frequencyDays: Number(row.frequencyDays ?? row.intervalo_dias ?? row.frequency_days ?? 365)
   };
 }
 
 export function mapRowToVaccineDosis(row: any): VaccineDosis {
+  // Vista vw_dosis_vacunas (alias) o tabla real salud_animal_dosis_vacunas
+  // (paciente_id, vacuna_id, fecha_aplicacion, fecha_proxima, lote,
+  // veterinario). vaccineName solo viene de la vista (join al catálogo).
   return {
     id: String(row.id || ''),
-    patientId: String(row.patientId || row.patient_id || ''),
-    vaccineId: String(row.vaccineId || row.vaccine_id || ''),
+    patientId: String(row.patientId || row.paciente_id || row.patient_id || ''),
+    vaccineId: String(row.vaccineId || row.vacuna_id || row.vaccine_id || ''),
     vaccineName: String(row.vaccineName || row.vaccine_name || ''),
-    applicationDate: String(row.applicationDate || row.application_date || ''),
-    expirationDate: String(row.expirationDate || row.expiration_date || ''),
-    vetName: String(row.vetName || row.vet_name || ''),
-    batch: row.batch || undefined,
+    applicationDate: String(row.applicationDate || row.fecha_aplicacion || row.application_date || ''),
+    expirationDate: String(row.expirationDate || row.fecha_proxima || row.expiration_date || ''),
+    vetName: String(row.vetName || row.veterinario || row.vet_name || ''),
+    batch: row.batch || row.lote || undefined,
     status: row.status || 'ok'
   };
 }
@@ -124,36 +144,45 @@ export function mapRowToVaccineDosis(row: any): VaccineDosis {
 export function mapRowToMedicalAppointment(row: any): MedicalAppointment {
   return {
     id: String(row.id || ''),
-    patientId: String(row.patientId || row.patient_id || ''),
+    // La vista real expone patientId/date/time/status/vetName como
+    // alias de paciente_id/fecha/hora/estado/veterinario.
+    patientId: String(row.patientId || row.paciente_id || ''),
     patientName: String(row.patientName || row.patient_name || 'Paciente'),
     species: row.species || 'Canino',
     breed: String(row.breed || ''),
     ownerName: String(row.ownerName || row.owner_name || 'Tutor'),
-    vetName: String(row.vetName || row.vet_name || ''),
-    date: String(row.date || ''),
-    time: String(row.time || ''),
-    reason: String(row.reason || ''),
-    status: row.status || 'pending',
-    notes: row.notes || undefined
+    vetName: String(row.vetName || row.veterinario || ''),
+    date: String(row.date || row.fecha || ''),
+    time: String(row.time || row.hora || ''),
+    reason: String(row.reason || row.motivo || ''),
+    status: row.status || row.estado || 'pending',
+    notes: row.notes || row.notas || undefined,
+    // Columnas reales de la migración 0004 (no existe "origen").
+    source: row.source === 'whatsapp' ? 'whatsapp' : row.source === 'pagina' ? 'pagina' : undefined,
+    whatsappPhone: row.whatsappPhone || row.whatsapp_phone || undefined
   };
 }
 
 export function mapRowToGroomingAppointment(row: any): GroomingAppointment {
+  // Vista vw_turnos_peluqueria (alias) o tabla real
+  // salud_animal_turnos_peluqueria (paciente_id, servicio, fecha, hora,
+  // duracion_min, precio, estado, notas). No hay service_id en la tabla:
+  // serviceId queda como valor de dominio.
   return {
     id: String(row.id || ''),
-    patientId: String(row.patientId || row.patient_id || ''),
+    patientId: String(row.patientId || row.paciente_id || row.patient_id || ''),
     patientName: String(row.patientName || row.patient_name || 'Paciente'),
-    species: row.species || 'Canino',
-    breed: String(row.breed || ''),
+    species: row.species || row.especie || 'Canino',
+    breed: String(row.breed || row.raza || ''),
     ownerName: String(row.ownerName || row.owner_name || 'Tutor'),
     serviceId: String(row.serviceId || row.service_id || 'serv-1'),
-    serviceName: String(row.serviceName || row.service_name || 'Peluquería'),
-    date: String(row.date || ''),
-    time: String(row.time || ''),
-    durationMinutes: Number(row.durationMinutes ?? row.duration_minutes ?? 45),
-    price: Number(row.price ?? 0),
-    status: row.status || 'pending',
-    notes: row.notes || undefined
+    serviceName: String(row.serviceName || row.servicio || row.service_name || 'Peluquería'),
+    date: String(row.date || row.fecha || ''),
+    time: String(row.time || row.hora || ''),
+    durationMinutes: Number(row.durationMinutes ?? row.duracion_min ?? row.duration_minutes ?? 45),
+    price: Number(row.price ?? row.precio ?? 0),
+    status: row.status || row.estado || 'pending',
+    notes: row.notes || row.notas || undefined
   };
 }
 
@@ -173,59 +202,75 @@ export function mapRowToProduct(row: any): Product {
 }
 
 export function mapRowToServiceCatalogItem(row: any): ServiceCatalogItem {
+  // Tabla real salud_animal_catalogo_servicios: nombre, descripcion,
+  // precio, duracion_min, activo. NO tiene category/name/price: esos
+  // nombres son del esquema del repo. category se queda como valor de
+  // dominio ('clinica') porque la tabla real no clasifica servicios.
   return {
     id: String(row.id || ''),
     category: row.category || 'clinica',
-    name: String(row.name || ''),
-    description: String(row.description || ''),
+    name: String(row.name || row.nombre || ''),
+    description: String(row.description || row.descripcion || ''),
     quantity: Number(row.quantity ?? 1),
-    isActive: Boolean(row.isActive ?? row.is_active ?? true),
-    price: Number(row.price ?? 0),
+    isActive: Boolean(row.isActive ?? row.is_active ?? row.activo ?? true),
+    price: Number(row.price ?? row.precio ?? 0),
     priceLastUpdated: String(row.priceLastUpdated || row.price_last_updated || new Date().toISOString().substring(0, 10)),
     lastSoldAt: row.lastSoldAt || row.last_sold_at || undefined
   };
 }
 
 export function mapRowToBillReceipt(row: any): BillReceipt {
+  // Vista vw_recibos (alias) o tabla real salud_animal_recibos (folio,
+  // tutor_id, paciente_id, concepto, monto, metodo_pago, fecha,
+  // terminal_folio). La tabla real no guarda tipo de documento, IVA,
+  // descuento ni renglones: la vista los devuelve fijos (subtotal =
+  // total = monto, taxAmount 0, items no viene).
   return {
     id: String(row.id || ''),
-    receiptNumber: String(row.receiptNumber || row.invoiceNumber || row.receipt_number || row.invoice_number || row.id || ''),
+    receiptNumber: String(row.receiptNumber || row.invoiceNumber || row.folio || row.receipt_number || row.invoice_number || row.id || ''),
     documentType: row.documentType || row.document_type || 'factura',
     emitFactura: Boolean(row.emitFactura ?? row.emit_factura ?? row.emitAfip ?? row.emit_afip ?? false),
     fiscalFolio: row.fiscalFolio || row.fiscal_folio || row.afipCae || row.afip_cae || undefined,
     fiscalFolioVigencia: row.fiscalFolioVigencia || row.fiscal_folio_vigencia || row.afipCaeExpiration || row.afip_cae_expiration || undefined,
-    date: String(row.date || new Date().toISOString()),
-    patientId: row.patientId || row.patient_id || undefined,
+    date: String(row.date || row.fecha || new Date().toISOString()),
+    patientId: row.patientId || row.paciente_id || row.patient_id || undefined,
     patientName: row.patientName || row.patient_name || undefined,
     ownerName: row.ownerName || row.owner_name || undefined,
-    paymentMethod: row.paymentMethod || row.payment_method || 'efectivo',
+    paymentMethod: row.paymentMethod || row.metodo_pago || row.payment_method || 'efectivo',
+    terminalFolio: row.terminalFolio || row.terminal_folio || undefined,
     items: Array.isArray(row.items) ? row.items : [],
-    subtotal: Number(row.subtotal ?? 0),
+    subtotal: Number(row.subtotal ?? row.monto ?? 0),
     discountTotal: Number(row.discountTotal ?? row.discount_total ?? 0),
     taxAmount: Number(row.taxAmount ?? row.tax_amount ?? 0),
-    total: Number(row.total ?? row.totalAmount ?? row.total_amount ?? 0),
-    totalAmount: Number(row.totalAmount ?? row.total_amount ?? row.total ?? 0)
+    total: Number(row.total ?? row.totalAmount ?? row.monto ?? row.total_amount ?? 0),
+    totalAmount: Number(row.totalAmount ?? row.total ?? row.monto ?? row.total_amount ?? 0)
   };
 }
 
 export function mapRowToSupplierBill(row: any): SupplierBill {
+  // Vista vw_facturas_proveedores (alias) o tabla real
+  // salud_animal_facturas_proveedores (proveedor, folio, monto, fecha,
+  // fecha_vencimiento, pagada). La tabla real no guarda CUIT/RFC, razón
+  // social, línea de negocio, tipo de documento, subtotal/IVA/
+  // percepciones, moneda, comprobante ni renglones: la vista los
+  // devuelve fijos (subtotal = amount = monto, status según pagada).
   return {
     id: String(row.id || ''),
-    supplierName: String(row.supplierName || row.supplier_name || ''),
+    supplierName: String(row.supplierName || row.proveedor || row.supplier_name || ''),
     cuit: row.cuit || undefined,
     razonSocial: row.razonSocial || row.razon_social || undefined,
     lineaNegocio: row.lineaNegocio || row.linea_negocio || undefined,
     documentType: row.documentType || row.document_type || undefined,
-    invoiceNumber: String(row.invoiceNumber || row.invoice_number || ''),
-    date: String(row.date || ''),
-    paymentDate: row.paymentDate || row.payment_date || undefined,
-    subtotal: Number(row.subtotal ?? 0),
+    invoiceNumber: String(row.invoiceNumber || row.folio || row.invoice_number || ''),
+    date: String(row.date || row.fecha || ''),
+    paymentDate: row.paymentDate || row.fecha_vencimiento || row.payment_date || undefined,
+    subtotal: Number(row.subtotal ?? row.monto ?? 0),
     taxAmount: Number(row.taxAmount ?? row.tax_amount ?? 0),
     perceptions: Number(row.perceptions ?? 0),
     currency: row.currency || 'MXN',
-    amount: Number(row.amount ?? 0),
+    amount: Number(row.amount ?? row.monto ?? 0),
     itemsCount: Number(row.itemsCount ?? row.items_count ?? 1),
-    status: row.status || 'pending',
+    status: row.status || (row.pagada ? 'paid' : 'pending'),
     voucherName: row.voucherName || row.voucher_name || undefined,
     voucherUrl: row.voucherUrl || row.voucher_url || undefined,
     items: Array.isArray(row.items) ? row.items : (typeof row.items === 'string' ? JSON.parse(row.items) : undefined)
@@ -233,44 +278,55 @@ export function mapRowToSupplierBill(row: any): SupplierBill {
 }
 
 export function mapRowToSupplierQuote(row: any): SupplierQuote {
+  // Vista vw_presupuestos_proveedores (alias) o tabla real
+  // salud_animal_presupuestos_proveedores (proveedor, titulo, fecha,
+  // monto, estado).
   return {
     id: String(row.id || ''),
-    supplierName: String(row.supplierName || row.supplier_name || ''),
-    title: String(row.title || ''),
-    date: String(row.date || ''),
-    amount: Number(row.amount ?? 0),
-    status: row.status || 'draft'
+    supplierName: String(row.supplierName || row.proveedor || row.supplier_name || ''),
+    title: String(row.title || row.titulo || ''),
+    date: String(row.date || row.fecha || ''),
+    amount: Number(row.amount ?? row.monto ?? 0),
+    status: row.status || row.estado || 'draft'
   };
 }
 
 export function mapRowToExpenseRecord(row: any): ExpenseRecord {
+  // Vista vw_gastos (alias) o tabla real salud_animal_gastos (concepto,
+  // categoria, monto, fecha, proveedor, comprobante). La tabla real no
+  // guarda responsable, asignación, método de pago ni nota: la vista los
+  // devuelve fijos o NULL.
   return {
     id: String(row.id || ''),
-    date: String(row.date || ''),
+    date: String(row.date || row.fecha || ''),
     responsible: row.responsible || 'Administración',
-    category: String(row.category || 'General'),
+    category: String(row.category || row.categoria || 'General'),
     allocation: row.allocation || 'Operativo',
     paymentMethod: row.paymentMethod || row.payment_method || 'Efectivo',
-    description: String(row.description || ''),
-    amount: Number(row.amount ?? 0),
+    description: String(row.description || row.concepto || ''),
+    amount: Number(row.amount ?? row.monto ?? 0),
     note: row.note || undefined,
     voucherFile: row.voucherFile || row.voucher_file || undefined,
-    voucherUrl: row.voucherUrl || row.voucher_url || undefined
+    voucherUrl: row.voucherUrl || row.comprobante || row.voucher_url || undefined
   };
 }
 
 export function mapRowToSupplierPayment(row: any): SupplierPayment {
+  // Vista vw_pagos_proveedores (alias) o tabla real
+  // salud_animal_pagos_proveedores (factura_id, folio_factura, proveedor,
+  // fecha, monto, metodo_pago, nota, comprobante_nombre,
+  // comprobante_url).
   return {
     id: String(row.id || ''),
-    billId: String(row.billId || row.bill_id || ''),
-    billInvoiceNumber: String(row.billInvoiceNumber || row.bill_invoice_number || ''),
-    supplierName: String(row.supplierName || row.supplier_name || ''),
-    date: String(row.date || ''),
-    amount: Number(row.amount ?? 0),
-    paymentMethod: row.paymentMethod || row.payment_method || 'Efectivo',
-    note: row.note || undefined,
-    voucherName: row.voucherName || row.voucher_name || undefined,
-    voucherUrl: row.voucherUrl || row.voucher_url || undefined
+    billId: String(row.billId || row.factura_id || row.bill_id || ''),
+    billInvoiceNumber: String(row.billInvoiceNumber || row.folio_factura || row.bill_invoice_number || ''),
+    supplierName: String(row.supplierName || row.proveedor || row.supplier_name || ''),
+    date: String(row.date || row.fecha || ''),
+    amount: Number(row.amount ?? row.monto ?? 0),
+    paymentMethod: row.paymentMethod || row.metodo_pago || row.payment_method || 'Efectivo',
+    note: row.note || row.nota || undefined,
+    voucherName: row.voucherName || row.comprobante_nombre || row.voucher_name || undefined,
+    voucherUrl: row.voucherUrl || row.comprobante_url || row.voucher_url || undefined
   };
 }
 
@@ -420,6 +476,29 @@ export async function fetchSupplierQuotesFromSupabase(): Promise<SupplierQuote[]
 export interface SyncResult {
   success: boolean;
   error?: string;
+  /** uuid real de la fila creada, cuando la base lo genera. */
+  id?: string;
+  /**
+   * Solo en insertPatientToSupabase: uuid real del tutor
+   * (salud_animal_tutores) al que quedó vinculado el paciente. El tutor
+   * puede haberse creado en esa misma llamada si el ownerId local no era
+   * uuid; el llamador debe adoptarlo como ownerId en la sesión.
+   */
+  ownerId?: string;
+}
+
+// Esquema real de nextli: las PK salud_animal_* son uuid. Un id local
+// ('note-...', 'app-...', 'patient-...') nunca se envía a la base: en
+// modo local no se intenta escribir y el dato queda solo en la sesión.
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function esUuidReal(valor: string | undefined | null): boolean {
+  return typeof valor === 'string' && UUID_RE.test(valor.trim());
+}
+
+function resultadoModoLocal(detalle: string): SyncResult {
+  return { success: false, error: `Modo local: ${detalle}` };
 }
 
 export async function updateTutorInSupabase(
@@ -428,80 +507,151 @@ export async function updateTutorInSupabase(
   ownerPhone?: string,
   address?: string
 ): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_tutores: nombre, telefono, email,
+  // direccion. No existen name, phone ni address (esquema del repo).
+  // Es un update: con id local ('owner-...') no se escribe nada.
+  if (!esUuidReal(ownerId)) {
+    return resultadoModoLocal('el tutor no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_tutores').upsert({
-      id: ownerId,
-      name: ownerName,
-      phone: ownerPhone || null,
-      address: address || null
-    });
+    const payload: any = {
+      id: ownerId.trim(),
+      nombre: ownerName
+    };
+    if (ownerPhone !== undefined) payload.telefono = ownerPhone || null;
+    if (address !== undefined) payload.direccion = address || null;
+    const { data, error } = await supabase
+      .from('salud_animal_tutores')
+      .upsert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error updating tutor:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function insertPatientToSupabase(patient: Patient): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_pacientes: tutor_id (uuid NOT NULL),
+  // nombre, especie, raza, sexo, fecha_nacimiento, peso_kg, color,
+  // notas. No existen owner_id, name, species, breed, sex, birth_date,
+  // photo_url, status, weight_kg, alerts, weight_history ni
+  // required_vaccines: foto, estado, alertas, historial de peso y
+  // vacunas requeridas quedan solo en la sesión (la vista los devuelve
+  // fijos al recargar). El id del paciente lo genera la base si el local
+  // no es uuid, y se devuelve en SyncResult.id.
   try {
-    if (patient.ownerId) {
-      await supabase.from('salud_animal_tutores').upsert({
-        id: patient.ownerId,
-        name: patient.ownerName,
-        phone: patient.ownerPhone || null,
-        address: patient.address || null
-      });
+    // tutor_id es NOT NULL: primero se asegura la fila del tutor. Si el
+    // ownerId ya es uuid se actualiza; si es local ('owner-...') se crea
+    // el tutor y se usa el uuid que genera la base.
+    const tutorPayload: any = {
+      nombre: patient.ownerName || 'Tutor no especificado',
+      telefono: patient.ownerPhone || null,
+      direccion: patient.address || null
+    };
+    let tutorId: string | null = esUuidReal(patient.ownerId) ? patient.ownerId.trim() : null;
+    let tutorCreado = false;
+    if (tutorId) {
+      const { error: tutorErr } = await supabase
+        .from('salud_animal_tutores')
+        .upsert({ ...tutorPayload, id: tutorId });
+      if (tutorErr) {
+        console.error('Supabase error upserting tutor for patient:', tutorErr);
+        return { success: false, error: extractErrorMessage(tutorErr) };
+      }
+    } else {
+      const { data: tutorData, error: tutorErr } = await supabase
+        .from('salud_animal_tutores')
+        .insert(tutorPayload)
+        .select('id')
+        .single();
+      if (tutorErr || !tutorData?.id) {
+        console.error('Supabase error inserting tutor for patient:', tutorErr);
+        return { success: false, error: extractErrorMessage(tutorErr) };
+      }
+      tutorId = String(tutorData.id);
+      tutorCreado = true;
     }
 
-    const { error } = await supabase.from('salud_animal_pacientes').insert({
-      id: patient.id,
-      owner_id: patient.ownerId || null,
-      name: patient.name,
-      species: patient.species,
-      breed: patient.breed,
-      sex: patient.sex,
-      birth_date: sanitizeDateString(patient.birthDate),
-      photo_url: patient.photoUrl || null,
-      status: patient.status,
-      weight_kg: patient.weightKg || null,
-      alerts: patient.alerts || [],
-      required_vaccines: patient.requiredVaccines || []
-    });
-
-    if (error) console.error('Supabase error inserting patient:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    const payload: any = {
+      tutor_id: tutorId,
+      nombre: patient.name,
+      especie: patient.species || 'Otro',
+      raza: patient.breed || null,
+      sexo: patient.sex || null,
+      fecha_nacimiento: sanitizeDateString(patient.birthDate),
+      peso_kg: patient.weightKg && patient.weightKg > 0 ? patient.weightKg : null
+    };
+    if (esUuidReal(patient.id)) payload.id = patient.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_pacientes')
+      .insert(payload)
+      .select('id')
+      .single();
+    if (error) {
+      console.error('Supabase error inserting patient:', error);
+      // Si el tutor se creó solo para este paciente y el paciente no se
+      // pudo guardar, se quita el tutor huérfano (mejor esfuerzo).
+      if (tutorCreado && tutorId) {
+        await supabase.from('salud_animal_tutores').delete().eq('id', tutorId);
+      }
+    }
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined,
+      // Sin error, tutorId es el uuid real del tutor (existente o recién
+      // creado): se devuelve para que la sesión reemplace el ownerId local.
+      ownerId: !error && tutorId ? tutorId : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function updatePatientInSupabase(patient: Patient): Promise<SyncResult> {
+  // Mismas columnas reales que insertPatientToSupabase. Con id local
+  // ('patient-...') no se escribe nada: el cambio queda en la sesión.
+  if (!esUuidReal(patient.id)) {
+    return resultadoModoLocal('el paciente no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
-    if (patient.ownerId) {
-      await supabase.from('salud_animal_tutores').upsert({
-        id: patient.ownerId,
-        name: patient.ownerName,
-        phone: patient.ownerPhone || null,
-        address: patient.address || null
-      });
+    // El tutor solo se actualiza si su id ya es uuid; con id local no hay
+    // fila que actualizar y tutor_id se deja como está en la base.
+    if (esUuidReal(patient.ownerId)) {
+      const { error: tutorErr } = await supabase
+        .from('salud_animal_tutores')
+        .upsert({
+          id: patient.ownerId.trim(),
+          nombre: patient.ownerName || 'Tutor no especificado',
+          telefono: patient.ownerPhone || null,
+          direccion: patient.address || null
+        });
+      if (tutorErr) {
+        console.error('Supabase error upserting tutor for patient update:', tutorErr);
+        return { success: false, error: extractErrorMessage(tutorErr) };
+      }
     }
 
-    const { error } = await supabase.from('salud_animal_pacientes').update({
-      owner_id: patient.ownerId || null,
-      name: patient.name,
-      species: patient.species,
-      breed: patient.breed,
-      sex: patient.sex,
-      birth_date: sanitizeDateString(patient.birthDate),
-      photo_url: patient.photoUrl || null,
-      status: patient.status,
-      weight_kg: patient.weightKg || null,
-      alerts: patient.alerts || [],
-      weight_history: patient.weightHistory || [],
-      required_vaccines: patient.requiredVaccines || [],
+    const payload: any = {
+      nombre: patient.name,
+      especie: patient.species || 'Otro',
+      raza: patient.breed || null,
+      sexo: patient.sex || null,
+      fecha_nacimiento: sanitizeDateString(patient.birthDate),
+      peso_kg: patient.weightKg && patient.weightKg > 0 ? patient.weightKg : null,
       updated_at: new Date().toISOString()
-    }).eq('id', patient.id);
-
+    };
+    if (esUuidReal(patient.ownerId)) payload.tutor_id = patient.ownerId.trim();
+    const { error } = await supabase
+      .from('salud_animal_pacientes')
+      .update(payload)
+      .eq('id', patient.id.trim());
     if (error) console.error('Supabase error updating patient:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -510,33 +660,66 @@ export async function updatePatientInSupabase(patient: Patient): Promise<SyncRes
 }
 
 export async function insertClinicalNoteToSupabase(note: ClinicalNote): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_consultas_clinicas: paciente_id
+  // (uuid), fecha, motivo (NOT NULL), diagnostico, tratamiento,
+  // peso_kg, temperatura_c, costo, pagado. No existen patient_id,
+  // date, vet_name, notes ni prescription (esos son alias de la vista
+  // vw_consultas_clinicas). El id lo genera la base (uuid); el id local
+  // 'note-...' no se envía.
+  if (!esUuidReal(note.patientId)) {
+    return resultadoModoLocal('el paciente no tiene uuid de Supabase; la consulta quedó solo en esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_consultas_clinicas').insert({
-      id: note.id,
-      patient_id: note.patientId,
-      date: note.date,
-      vet_name: note.vetName,
-      notes: note.notes,
-      prescription: note.prescription || null,
-      attachments: note.attachments || [],
-      attachment_urls: note.attachmentUrls || [],
-      prescription_url: note.prescriptionUrl || null
-    });
+    const payload: any = {
+      paciente_id: note.patientId.trim(),
+      fecha: note.date || new Date().toISOString(),
+      // motivo es la razón de la visita y es NOT NULL; el dominio no lo
+      // captura por separado (notes es el diagnóstico, según la vista).
+      motivo: 'Consulta clínica',
+      diagnostico: note.notes || null,
+      tratamiento: note.prescription || null
+    };
+    if (esUuidReal(note.id)) payload.id = note.id.trim();
+    // Campos de la migración 0005: solo si vienen, para no romper el
+    // insert mientras la migración no esté aplicada. En el flujo de
+    // NewConsultationView los escribe actualizarConsultaClinicaReciente
+    // (posSupabase), junto con los tres veterinario_*.
+    if (note.sintomas !== undefined) payload.sintomas = note.sintomas || null;
+    if (note.recomendaciones !== undefined) payload.recomendaciones = note.recomendaciones || null;
+    if (note.proximaCitaId !== undefined) {
+      payload.proxima_cita_id = esUuidReal(note.proximaCitaId) ? note.proximaCitaId.trim() : null;
+    }
+    const { data, error } = await supabase
+      .from('salud_animal_consultas_clinicas')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting clinical note:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function updateClinicalNoteInSupabase(id: string, noteData: Partial<ClinicalNote>): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la consulta no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
     const payload: any = {};
-    if (noteData.notes !== undefined) payload.notes = noteData.notes;
-    if (noteData.vetName !== undefined) payload.vet_name = noteData.vetName;
-    if (noteData.prescription !== undefined) payload.prescription = noteData.prescription || null;
+    if (noteData.notes !== undefined) payload.diagnostico = noteData.notes;
+    // veterinario_nombre es columna de la migración 0005 (antes no
+    // existía ninguna columna de veterinario en la tabla).
+    if (noteData.vetName !== undefined) payload.veterinario_nombre = noteData.vetName || null;
+    if (noteData.prescription !== undefined) payload.tratamiento = noteData.prescription || null;
+    if (noteData.sintomas !== undefined) payload.sintomas = noteData.sintomas || null;
+    if (noteData.recomendaciones !== undefined) payload.recomendaciones = noteData.recomendaciones || null;
 
-    const { error } = await supabase.from('salud_animal_consultas_clinicas').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_consultas_clinicas').update(payload).eq('id', id.trim());
     if (error) console.error('Supabase error updating clinical note:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -545,8 +728,11 @@ export async function updateClinicalNoteInSupabase(id: string, noteData: Partial
 }
 
 export async function deleteClinicalNoteFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la consulta no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_consultas_clinicas').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_consultas_clinicas').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting clinical note:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -555,56 +741,101 @@ export async function deleteClinicalNoteFromSupabase(id: string): Promise<SyncRe
 }
 
 export async function insertMedicalAppointmentToSupabase(appt: MedicalAppointment): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_turnos_clinica: paciente_id (uuid),
+  // fecha (date), hora (text 'HH:MM'), veterinario, motivo, estado,
+  // notas, source y whatsapp_phone (migración 0004; no existe
+  // "origen"). No existen patient_id, date, time, vet_name, reason ni
+  // status (alias de la vista vw_turnos_clinica). El id lo genera la
+  // base (uuid) y se devuelve: es el valor que debe guardarse como
+  // proxima_cita_id en la consulta, nunca el id local 'app-...'.
+  if (appt.patientId && !esUuidReal(appt.patientId)) {
+    return resultadoModoLocal('el paciente no tiene uuid de Supabase; la cita quedó solo en esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_turnos_clinica').insert({
-      id: appt.id,
-      patient_id: appt.patientId,
-      date: sanitizeDateString(appt.date) || new Date().toISOString().substring(0, 10),
-      time: appt.time,
-      vet_name: appt.vetName,
-      reason: appt.reason,
-      status: appt.status
-    });
+    const payload: any = {
+      paciente_id: esUuidReal(appt.patientId) ? appt.patientId.trim() : null,
+      fecha: sanitizeDateString(appt.date) || new Date().toISOString().substring(0, 10),
+      hora: appt.time,
+      veterinario: appt.vetName || 'Veterinaria',
+      motivo: appt.reason || 'Consulta',
+      estado: appt.status || 'pending',
+      notas: appt.notes || null,
+      source: appt.source === 'whatsapp' ? 'whatsapp' : 'pagina',
+      whatsapp_phone: appt.whatsappPhone || null
+    };
+    if (esUuidReal(appt.id)) payload.id = appt.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_turnos_clinica')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting medical appointment:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function insertGroomingAppointmentToSupabase(appt: GroomingAppointment): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_turnos_peluqueria: paciente_id
+  // (uuid), servicio, fecha (date), hora (text 'HH:MM'), duracion_min,
+  // precio, estado, notas. No existen patient_id, service_name, date,
+  // time, duration_minutes, price, status ni notes (alias de la vista
+  // vw_turnos_peluqueria). El id lo genera la base si el local no es
+  // uuid, y se devuelve en SyncResult.id.
+  if (appt.patientId && !esUuidReal(appt.patientId)) {
+    return resultadoModoLocal('el paciente no tiene uuid de Supabase; la cita de peluquería quedó solo en esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_turnos_peluqueria').insert({
-      id: appt.id,
-      patient_id: appt.patientId,
-      service_name: appt.serviceName,
-      date: sanitizeDateString(appt.date) || new Date().toISOString().substring(0, 10),
-      time: appt.time,
-      duration_minutes: appt.durationMinutes,
-      price: appt.price,
-      status: appt.status,
-      notes: appt.notes || null
-    });
+    const payload: any = {
+      paciente_id: esUuidReal(appt.patientId) ? appt.patientId.trim() : null,
+      servicio: appt.serviceName || 'Peluquería',
+      fecha: sanitizeDateString(appt.date) || new Date().toISOString().substring(0, 10),
+      hora: appt.time,
+      duracion_min: appt.durationMinutes || 45,
+      precio: appt.price ?? 0,
+      estado: appt.status || 'pending',
+      notas: appt.notes || null
+    };
+    if (esUuidReal(appt.id)) payload.id = appt.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_turnos_peluqueria')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting grooming appointment:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function updateMedicalAppointmentInSupabase(
-  id: string, 
+  id: string,
   updates: Partial<MedicalAppointment>
 ): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la cita no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
+    // Columnas reales: estado, fecha, hora, veterinario, motivo, notas.
     const payload: any = {};
-    if (updates.status) payload.status = updates.status;
-    if (updates.date) payload.date = sanitizeDateString(updates.date);
-    if (updates.time) payload.time = updates.time;
-    if (updates.vetName) payload.vet_name = updates.vetName;
-    if (updates.reason) payload.reason = updates.reason;
+    if (updates.status) payload.estado = updates.status;
+    if (updates.date) payload.fecha = sanitizeDateString(updates.date);
+    if (updates.time) payload.hora = updates.time;
+    if (updates.vetName) payload.veterinario = updates.vetName;
+    if (updates.reason) payload.motivo = updates.reason;
+    if (updates.notes !== undefined) payload.notas = updates.notes || null;
 
-    const { error } = await supabase.from('salud_animal_turnos_clinica').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_clinica').update(payload).eq('id', id.trim());
     if (error) console.error('Supabase error updating medical appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -613,19 +844,26 @@ export async function updateMedicalAppointmentInSupabase(
 }
 
 export async function updateGroomingAppointmentInSupabase(
-  id: string, 
+  id: string,
   updates: Partial<GroomingAppointment>
 ): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la cita de peluquería no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
+    // Columnas reales: paciente_id, servicio, fecha, hora, duracion_min,
+    // precio, estado, notas.
     const payload: any = {};
-    if (updates.status) payload.status = updates.status;
-    if (updates.date) payload.date = sanitizeDateString(updates.date);
-    if (updates.time) payload.time = updates.time;
-    if (updates.serviceName) payload.service_name = updates.serviceName;
-    if (updates.price !== undefined) payload.price = updates.price;
-    if (updates.notes !== undefined) payload.notes = updates.notes;
+    if (esUuidReal(updates.patientId)) payload.paciente_id = updates.patientId!.trim();
+    if (updates.status) payload.estado = updates.status;
+    if (updates.date) payload.fecha = sanitizeDateString(updates.date);
+    if (updates.time) payload.hora = updates.time;
+    if (updates.serviceName) payload.servicio = updates.serviceName;
+    if (updates.durationMinutes !== undefined) payload.duracion_min = updates.durationMinutes;
+    if (updates.price !== undefined) payload.precio = updates.price;
+    if (updates.notes !== undefined) payload.notas = updates.notes || null;
 
-    const { error } = await supabase.from('salud_animal_turnos_peluqueria').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_peluqueria').update(payload).eq('id', id.trim());
     if (error) console.error('Supabase error updating grooming appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -634,8 +872,11 @@ export async function updateGroomingAppointmentInSupabase(
 }
 
 export async function deleteMedicalAppointmentFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la cita no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_turnos_clinica').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_clinica').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting medical appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -644,8 +885,11 @@ export async function deleteMedicalAppointmentFromSupabase(id: string): Promise<
 }
 
 export async function deleteGroomingAppointmentFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la cita de peluquería no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_turnos_peluqueria').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_turnos_peluqueria').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting grooming appointment:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -655,21 +899,31 @@ export async function deleteGroomingAppointmentFromSupabase(id: string): Promise
 
 
 export async function upsertProductToSupabase(prod: Product): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_productos: nombre, categoria,
+  // precio_venta, costo, stock, stock_minimo. NO tiene sku, name,
+  // category, price ni barcode (la vista vw_productos devuelve sku y
+  // barcode como NULL fijo). El id es uuid: un id local no se envía y
+  // la base genera el definitivo.
   try {
-    const { error } = await supabase.from('salud_animal_productos').upsert({
-      id: prod.id,
-      sku: prod.sku,
-      name: prod.name,
-      category: prod.category,
-      current_stock: prod.currentStock,
-      min_stock: prod.minStock,
-      price: prod.price,
-      barcode: prod.barcode || null,
-      price_last_updated: prod.priceLastUpdated || new Date().toISOString().substring(0, 10),
-      update_frequency_days: prod.updateFrequencyDays || 30
-    });
+    const payload: any = {
+      nombre: prod.name,
+      categoria: prod.category,
+      precio_venta: prod.price,
+      stock: prod.currentStock,
+      stock_minimo: prod.minStock
+    };
+    if (esUuidReal(prod.id)) payload.id = prod.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_productos')
+      .upsert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error upserting product:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
@@ -681,23 +935,25 @@ export async function insertProductToSupabase(prod: Product): Promise<SyncResult
 
 export async function updateProductInSupabase(id: string, prod: Partial<Product>): Promise<SyncResult> {
   try {
+    // Columnas reales: nombre, categoria, precio_venta, stock,
+    // stock_minimo. sku/barcode/price_last_updated no existen en la
+    // tabla y no se envían.
     const payload: any = {};
-    if (prod.sku !== undefined) payload.sku = prod.sku;
-    if (prod.name !== undefined) payload.name = prod.name;
-    if (prod.category !== undefined) payload.category = prod.category;
-    if (prod.currentStock !== undefined) payload.current_stock = prod.currentStock;
-    if (prod.minStock !== undefined) payload.min_stock = prod.minStock;
-    if (prod.price !== undefined) payload.price = prod.price;
-    if (prod.barcode !== undefined) payload.barcode = prod.barcode || null;
-    if (prod.priceLastUpdated !== undefined) payload.price_last_updated = prod.priceLastUpdated;
-    if (prod.updateFrequencyDays !== undefined) payload.update_frequency_days = prod.updateFrequencyDays;
+    if (prod.name !== undefined) payload.nombre = prod.name;
+    if (prod.category !== undefined) payload.categoria = prod.category;
+    if (prod.currentStock !== undefined) payload.stock = prod.currentStock;
+    if (prod.minStock !== undefined) payload.stock_minimo = prod.minStock;
+    if (prod.price !== undefined) payload.precio_venta = prod.price;
 
     // If full product properties are present, use upsert to guarantee insertion if table is empty
-    if (prod.name && prod.sku && prod.category) {
+    if (prod.name && prod.category) {
       return upsertProductToSupabase({ id, ...prod } as Product);
     }
 
-    const { error } = await supabase.from('salud_animal_productos').update(payload).eq('id', id);
+    if (!esUuidReal(id)) {
+      return resultadoModoLocal('el producto no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+    }
+    const { error } = await supabase.from('salud_animal_productos').update(payload).eq('id', id.trim());
     if (error) console.error('Supabase error updating product:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -706,8 +962,11 @@ export async function updateProductInSupabase(id: string, prod: Partial<Product>
 }
 
 export async function deleteProductFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('el producto no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_productos').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_productos').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting product:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -716,26 +975,44 @@ export async function deleteProductFromSupabase(id: string): Promise<SyncResult>
 }
 
 export async function insertVaccineCatalogItemToSupabase(item: VaccineCatalogItem): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_vacunas_catalogo: nombre,
+  // descripcion, especie (default 'Perro'), dosis_recomendadas,
+  // intervalo_dias, precio. No existen name ni frequency_days. El
+  // dominio solo trae nombre y frecuencia: especie, dosis y precio
+  // quedan con los defaults de la base. El id lo genera la base si el
+  // local no es uuid, y se devuelve en SyncResult.id.
   try {
-    const { error } = await supabase.from('salud_animal_vacunas_catalogo').insert({
-      id: item.id,
-      name: item.name,
-      frequency_days: item.frequencyDays
-    });
+    const payload: any = {
+      nombre: item.name,
+      intervalo_dias: item.frequencyDays
+    };
+    if (esUuidReal(item.id)) payload.id = item.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_vacunas_catalogo')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting vaccine catalog item:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function updateVaccineCatalogItemInSupabase(id: string, item: Partial<VaccineCatalogItem>): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la vacuna del catálogo no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
     const payload: any = {};
-    if (item.name !== undefined) payload.name = item.name;
-    if (item.frequencyDays !== undefined) payload.frequency_days = item.frequencyDays;
+    if (item.name !== undefined) payload.nombre = item.name;
+    if (item.frequencyDays !== undefined) payload.intervalo_dias = item.frequencyDays;
 
-    const { error } = await supabase.from('salud_animal_vacunas_catalogo').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_vacunas_catalogo').update(payload).eq('id', id.trim());
     if (error) console.error('Supabase error updating vaccine catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -744,8 +1021,11 @@ export async function updateVaccineCatalogItemInSupabase(id: string, item: Parti
 }
 
 export async function deleteVaccineCatalogItemFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la vacuna del catálogo no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_vacunas_catalogo').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_vacunas_catalogo').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting vaccine catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -754,29 +1034,48 @@ export async function deleteVaccineCatalogItemFromSupabase(id: string): Promise<
 }
 
 export async function insertVaccineDosisToSupabase(dosis: VaccineDosis): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_dosis_vacunas: paciente_id y
+  // vacuna_id (uuid NOT NULL), fecha_aplicacion, fecha_proxima, lote,
+  // veterinario, costo, pagado. No existen patient_id, vaccine_id,
+  // vaccine_name, application_date, expiration_date, vet_name, batch ni
+  // status (alias de la vista vw_dosis_vacunas; el estado lo calcula el
+  // dominio desde fecha_proxima). Sin uuid de paciente o de vacuna del
+  // catálogo no hay fila que referenciar: queda en modo local.
+  if (!esUuidReal(dosis.patientId) || !esUuidReal(dosis.vaccineId)) {
+    return resultadoModoLocal('el paciente o la vacuna no tienen uuid de Supabase; la dosis quedó solo en esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_dosis_vacunas').insert({
-      id: dosis.id,
-      patient_id: dosis.patientId,
-      vaccine_id: dosis.vaccineId,
-      vaccine_name: dosis.vaccineName,
-      application_date: sanitizeDateString(dosis.applicationDate),
-      expiration_date: sanitizeDateString(dosis.expirationDate),
-      vet_name: dosis.vetName,
-      batch: dosis.batch || null,
-      status: dosis.status || 'ok'
-    });
-
+    const payload: any = {
+      paciente_id: dosis.patientId.trim(),
+      vacuna_id: dosis.vaccineId.trim(),
+      fecha_aplicacion: sanitizeDateString(dosis.applicationDate) || new Date().toISOString().substring(0, 10),
+      fecha_proxima: sanitizeDateString(dosis.expirationDate),
+      lote: dosis.batch || null,
+      veterinario: dosis.vetName || null
+    };
+    if (esUuidReal(dosis.id)) payload.id = dosis.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_dosis_vacunas')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting vaccine dosis:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function deleteVaccineDosisFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la dosis no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_dosis_vacunas').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_dosis_vacunas').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting vaccine dosis:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -785,8 +1084,34 @@ export async function deleteVaccineDosisFromSupabase(id: string): Promise<SyncRe
 }
 
 export async function deleteVaccineDosesByPatientAndVaccineFromSupabase(patientId: string, vaccineName: string): Promise<SyncResult> {
+  // La tabla real no guarda el nombre de la vacuna (vaccine_name era del
+  // esquema del repo): se resuelve el vacuna_id buscando el nombre en
+  // el catálogo y se borra por paciente_id + vacuna_id.
+  if (!esUuidReal(patientId)) {
+    return resultadoModoLocal('el paciente no tiene uuid de Supabase; las dosis se quitaron solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_dosis_vacunas').delete().eq('patient_id', patientId).ilike('vaccine_name', vaccineName.trim());
+    const { data: catalogo, error: catalogoErr } = await supabase
+      .from('salud_animal_vacunas_catalogo')
+      .select('id, nombre');
+    if (catalogoErr) {
+      console.error('Supabase error reading vaccine catalog:', catalogoErr);
+      return { success: false, error: extractErrorMessage(catalogoErr) };
+    }
+    const nombreBuscado = vaccineName.trim().toLowerCase();
+    const vacunaIds = (catalogo || [])
+      .filter((v: any) => String(v.nombre || '').trim().toLowerCase() === nombreBuscado)
+      .map((v: any) => String(v.id));
+    if (vacunaIds.length === 0) {
+      // La vacuna no existe en el catálogo de la base, así que ninguna
+      // dosis guardada puede referenciarla: no hay nada que borrar.
+      return { success: true };
+    }
+    const { error } = await supabase
+      .from('salud_animal_dosis_vacunas')
+      .delete()
+      .eq('paciente_id', patientId.trim())
+      .in('vacuna_id', vacunaIds);
     if (error) console.error('Supabase error deleting vaccine doses for patient and vaccine:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -795,38 +1120,46 @@ export async function deleteVaccineDosesByPatientAndVaccineFromSupabase(patientI
 }
 
 export async function insertServiceCatalogItemToSupabase(item: ServiceCatalogItem): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_catalogo_servicios: nombre,
+  // descripcion, precio, duracion_min, activo. NO tiene category,
+  // name, price, quantity ni is_active. El id es uuid y lo genera la
+  // base si el local no es uuid.
   try {
-    const { error } = await supabase.from('salud_animal_catalogo_servicios').insert({
-      id: item.id,
-      category: item.category,
-      name: item.name,
-      description: item.description,
-      quantity: item.quantity,
-      is_active: item.isActive,
-      price: item.price,
-      price_last_updated: item.priceLastUpdated || new Date().toISOString().substring(0, 10),
-      last_sold_at: item.lastSoldAt || null
-    });
+    const payload: any = {
+      nombre: item.name,
+      descripcion: item.description || null,
+      precio: item.price,
+      activo: item.isActive !== false
+    };
+    if (esUuidReal(item.id)) payload.id = item.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_catalogo_servicios')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting service catalog item:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function updateServiceCatalogItemInSupabase(id: string, item: Partial<ServiceCatalogItem>): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('el servicio no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
     const payload: any = {};
-    if (item.category !== undefined) payload.category = item.category;
-    if (item.name !== undefined) payload.name = item.name;
-    if (item.description !== undefined) payload.description = item.description;
-    if (item.quantity !== undefined) payload.quantity = item.quantity;
-    if (item.isActive !== undefined) payload.is_active = item.isActive;
-    if (item.price !== undefined) payload.price = item.price;
-    if (item.priceLastUpdated !== undefined) payload.price_last_updated = item.priceLastUpdated;
-    if (item.lastSoldAt !== undefined) payload.last_sold_at = item.lastSoldAt || null;
+    if (item.name !== undefined) payload.nombre = item.name;
+    if (item.description !== undefined) payload.descripcion = item.description || null;
+    if (item.isActive !== undefined) payload.activo = item.isActive;
+    if (item.price !== undefined) payload.precio = item.price;
 
-    const { error } = await supabase.from('salud_animal_catalogo_servicios').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_catalogo_servicios').update(payload).eq('id', id.trim());
     if (error) console.error('Supabase error updating service catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -835,8 +1168,11 @@ export async function updateServiceCatalogItemInSupabase(id: string, item: Parti
 }
 
 export async function deleteServiceCatalogItemFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('el servicio no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_catalogo_servicios').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_catalogo_servicios').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting service catalog item:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -845,61 +1181,61 @@ export async function deleteServiceCatalogItemFromSupabase(id: string): Promise<
 }
 
 export async function insertSupplierBillToSupabase(bill: SupplierBill): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_facturas_proveedores: proveedor,
+  // folio, monto, fecha, fecha_vencimiento, pagada. No existen
+  // supplier_name, cuit, razon_social, linea_negocio, document_type,
+  // invoice_number, date, payment_date, subtotal, tax_amount,
+  // perceptions, currency, amount, items_count, status, voucher_name,
+  // voucher_url ni items: esos datos del dominio quedan solo en la
+  // sesión (la vista vw_facturas_proveedores los devuelve fijos). El id
+  // lo genera la base si el local no es uuid, y se devuelve.
   try {
-    const cleanDate = sanitizeDateString(bill.date) || new Date().toISOString().substring(0, 10);
-    const cleanPaymentDate = sanitizeDateString(bill.paymentDate);
-
-    const { error } = await supabase.from('salud_animal_facturas_proveedores').insert({
-      id: bill.id,
-      supplier_name: bill.supplierName,
-      cuit: bill.cuit || null,
-      razon_social: bill.razonSocial || null,
-      linea_negocio: bill.lineaNegocio || null,
-      document_type: bill.documentType || null,
-      invoice_number: bill.invoiceNumber,
-      date: cleanDate,
-      payment_date: cleanPaymentDate,
-      subtotal: bill.subtotal || 0,
-      tax_amount: bill.taxAmount || 0,
-      perceptions: bill.perceptions || 0,
-      currency: bill.currency || 'MXN',
-      amount: bill.amount,
-      items_count: bill.itemsCount,
-      status: bill.status,
-      voucher_name: bill.voucherName || null,
-      voucher_url: bill.voucherUrl || null,
-      items: bill.items || []
-    });
+    const payload: any = {
+      proveedor: bill.supplierName || 'Proveedor no especificado',
+      folio: bill.invoiceNumber || null,
+      monto: bill.amount || bill.subtotal || 0,
+      fecha: sanitizeDateString(bill.date) || new Date().toISOString().substring(0, 10),
+      fecha_vencimiento: sanitizeDateString(bill.paymentDate),
+      pagada: bill.status === 'paid'
+    };
+    if (esUuidReal(bill.id)) payload.id = bill.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_facturas_proveedores')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting supplier bill:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function updateSupplierBillInSupabase(id: string, bill: Partial<SupplierBill>): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la factura de proveedor no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
+    // Columnas reales: proveedor, folio, monto, fecha,
+    // fecha_vencimiento, pagada. El resto del dominio no tiene columna
+    // y no se envía.
     const payload: any = {};
-    if (bill.supplierName !== undefined) payload.supplier_name = bill.supplierName;
-    if (bill.cuit !== undefined) payload.cuit = bill.cuit || null;
-    if (bill.razonSocial !== undefined) payload.razon_social = bill.razonSocial || null;
-    if (bill.lineaNegocio !== undefined) payload.linea_negocio = bill.lineaNegocio || null;
-    if (bill.documentType !== undefined) payload.document_type = bill.documentType || null;
-    if (bill.invoiceNumber !== undefined) payload.invoice_number = bill.invoiceNumber;
-    if (bill.date !== undefined) payload.date = sanitizeDateString(bill.date);
-    if (bill.paymentDate !== undefined) payload.payment_date = sanitizeDateString(bill.paymentDate);
-    if (bill.subtotal !== undefined) payload.subtotal = bill.subtotal;
-    if (bill.taxAmount !== undefined) payload.tax_amount = bill.taxAmount;
-    if (bill.perceptions !== undefined) payload.perceptions = bill.perceptions;
-    if (bill.currency !== undefined) payload.currency = bill.currency;
-    if (bill.amount !== undefined) payload.amount = bill.amount;
-    if (bill.itemsCount !== undefined) payload.items_count = bill.itemsCount;
-    if (bill.status !== undefined) payload.status = bill.status;
-    if (bill.voucherName !== undefined) payload.voucher_name = bill.voucherName || null;
-    if (bill.voucherUrl !== undefined) payload.voucher_url = bill.voucherUrl || null;
-    if (bill.items !== undefined) payload.items = bill.items || [];
+    if (bill.supplierName !== undefined) payload.proveedor = bill.supplierName;
+    if (bill.invoiceNumber !== undefined) payload.folio = bill.invoiceNumber || null;
+    if (bill.amount !== undefined) payload.monto = bill.amount;
+    else if (bill.subtotal !== undefined) payload.monto = bill.subtotal;
+    if (bill.date !== undefined) {
+      const fecha = sanitizeDateString(bill.date);
+      if (fecha) payload.fecha = fecha;
+    }
+    if (bill.paymentDate !== undefined) payload.fecha_vencimiento = sanitizeDateString(bill.paymentDate);
+    if (bill.status !== undefined) payload.pagada = bill.status === 'paid';
 
-    const { error } = await supabase.from('salud_animal_facturas_proveedores').update(payload).eq('id', id);
+    const { error } = await supabase.from('salud_animal_facturas_proveedores').update(payload).eq('id', id.trim());
     if (error) console.error('Supabase error updating supplier bill:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -940,8 +1276,11 @@ export async function uploadInvoiceVoucherToSupabase(file: File): Promise<{ vouc
 }
 
 export async function deleteSupplierBillFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('la factura de proveedor no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_facturas_proveedores').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_facturas_proveedores').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting supplier bill:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -950,79 +1289,109 @@ export async function deleteSupplierBillFromSupabase(id: string): Promise<SyncRe
 }
 
 export async function deleteSupplierPaymentsForBillFromSupabase(billId: string, invoiceNumber?: string): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_pagos_proveedores: factura_id (uuid)
+  // y folio_factura. No existen bill_id ni bill_invoice_number.
+  const porFactura = esUuidReal(billId);
+  const porFolio = Boolean(invoiceNumber && invoiceNumber.trim());
+  if (!porFactura && !porFolio) {
+    return resultadoModoLocal('la factura no tiene uuid ni folio en Supabase; sus pagos se quitaron solo de esta sesión.');
+  }
   try {
-    const { error: err1 } = await supabase.from('salud_animal_pagos_proveedores').delete().eq('bill_id', billId);
-    if (invoiceNumber && invoiceNumber.trim()) {
-      await supabase.from('salud_animal_pagos_proveedores').delete().eq('bill_invoice_number', invoiceNumber.trim());
+    let primerError: any = null;
+    if (porFactura) {
+      const { error } = await supabase
+        .from('salud_animal_pagos_proveedores')
+        .delete()
+        .eq('factura_id', billId.trim());
+      if (error) primerError = error;
     }
-    if (err1) console.error('Supabase error deleting supplier payments for bill:', err1);
-    return { success: !err1, error: extractErrorMessage(err1) };
+    if (porFolio) {
+      const { error } = await supabase
+        .from('salud_animal_pagos_proveedores')
+        .delete()
+        .eq('folio_factura', invoiceNumber!.trim());
+      if (error && !primerError) primerError = error;
+    }
+    if (primerError) console.error('Supabase error deleting supplier payments for bill:', primerError);
+    return { success: !primerError, error: extractErrorMessage(primerError) };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function insertSupplierQuoteToSupabase(quote: SupplierQuote): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_presupuestos_proveedores: proveedor,
+  // titulo, fecha, monto, estado. No existen supplier_name, title, date,
+  // amount ni status. El id lo genera la base si el local no es uuid.
   try {
-    const { error } = await supabase.from('salud_animal_presupuestos_proveedores').insert({
-      id: quote.id,
-      supplier_name: quote.supplierName,
-      title: quote.title,
-      date: sanitizeDateString(quote.date) || new Date().toISOString().substring(0, 10),
-      amount: quote.amount,
-      status: quote.status
-    });
-
+    const payload: any = {
+      proveedor: quote.supplierName || 'Proveedor no especificado',
+      titulo: quote.title || 'Presupuesto',
+      fecha: sanitizeDateString(quote.date) || new Date().toISOString().substring(0, 10),
+      monto: quote.amount ?? 0,
+      estado: quote.status || 'draft'
+    };
+    if (esUuidReal(quote.id)) payload.id = quote.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_presupuestos_proveedores')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting supplier quote:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function insertExpenseToSupabase(expense: ExpenseRecord): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_gastos: concepto, categoria, monto,
+  // fecha, proveedor, comprobante. No existen category, description,
+  // amount, date, month_key, responsible, allocation, payment_method,
+  // note, voucher_file, voucher_url ni status: responsable, asignación,
+  // método de pago y nota quedan solo en la sesión. El id lo genera la
+  // base si el local no es uuid, y se devuelve.
   try {
-    const cleanDate = sanitizeDateString(expense.date) || new Date().toISOString().substring(0, 10);
-
-    const { error } = await supabase.from('salud_animal_gastos').insert({
-      id: expense.id,
-      category: expense.category,
-      description: expense.description,
-      amount: expense.amount,
-      date: cleanDate,
-      month_key: cleanDate.substring(0, 7),
-      responsible: expense.responsible,
-      allocation: expense.allocation,
-      payment_method: expense.paymentMethod,
-      note: expense.note,
-      voucher_file: expense.voucherFile,
-      voucher_url: expense.voucherUrl,
-      status: 'paid'
-    });
+    const payload: any = {
+      concepto: expense.description || 'Gasto',
+      categoria: expense.category || null,
+      monto: expense.amount ?? 0,
+      fecha: sanitizeDateString(expense.date) || new Date().toISOString().substring(0, 10),
+      comprobante: expense.voucherUrl || null
+    };
+    if (esUuidReal(expense.id)) payload.id = expense.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_gastos')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting expense:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
 }
 
 export async function updateExpenseInSupabase(id: string, expense: Omit<ExpenseRecord, 'id'>): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('el gasto no tiene uuid de Supabase; el cambio quedó solo en esta sesión.');
+  }
   try {
-    const cleanDate = sanitizeDateString(expense.date) || new Date().toISOString().substring(0, 10);
-
     const { error } = await supabase.from('salud_animal_gastos').update({
-      category: expense.category,
-      description: expense.description,
-      amount: expense.amount,
-      date: cleanDate,
-      month_key: cleanDate.substring(0, 7),
-      responsible: expense.responsible,
-      allocation: expense.allocation,
-      payment_method: expense.paymentMethod,
-      note: expense.note,
-      voucher_file: expense.voucherFile,
-      voucher_url: expense.voucherUrl
-    }).eq('id', id);
+      concepto: expense.description || 'Gasto',
+      categoria: expense.category || null,
+      monto: expense.amount ?? 0,
+      fecha: sanitizeDateString(expense.date) || new Date().toISOString().substring(0, 10),
+      comprobante: expense.voucherUrl || null
+    }).eq('id', id.trim());
 
     if (error) console.error('Supabase error updating expense:', error);
     return { success: !error, error: extractErrorMessage(error) };
@@ -1032,8 +1401,11 @@ export async function updateExpenseInSupabase(id: string, expense: Omit<ExpenseR
 }
 
 export async function deleteExpenseFromSupabase(id: string): Promise<SyncResult> {
+  if (!esUuidReal(id)) {
+    return resultadoModoLocal('el gasto no tiene uuid de Supabase; se quitó solo de esta sesión.');
+  }
   try {
-    const { error } = await supabase.from('salud_animal_gastos').delete().eq('id', id);
+    const { error } = await supabase.from('salud_animal_gastos').delete().eq('id', id.trim());
     if (error) console.error('Supabase error deleting expense:', error);
     return { success: !error, error: extractErrorMessage(error) };
   } catch (err: any) {
@@ -1042,42 +1414,69 @@ export async function deleteExpenseFromSupabase(id: string): Promise<SyncResult>
 }
 
 export async function insertReceiptToSupabase(receipt: BillReceipt): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_recibos: folio, tutor_id,
+  // paciente_id, concepto, monto, metodo_pago, fecha (timestamptz),
+  // terminal_folio. No existen patient_id, date, document_type,
+  // invoice_number, subtotal, tax_amount, currency, total_amount ni
+  // payment_method. El dominio no trae tutor_id (solo ownerName), así
+  // que va NULL; paciente_id solo si el paciente ya tiene uuid. El
+  // concepto se arma con las descripciones de los renglones. El id lo
+  // genera la base si el local no es uuid, y se devuelve.
   try {
-    const { error: headerErr } = await supabase.from('salud_animal_recibos').insert({
-      id: receipt.id,
-      patient_id: receipt.patientId || null,
-      date: sanitizeDateString(receipt.date) || new Date().toISOString().substring(0, 10),
-      document_type: receipt.documentType,
-      invoice_number: receipt.receiptNumber,
-      subtotal: receipt.subtotal,
-      tax_amount: receipt.taxAmount,
-      currency: 'MXN',
-      total_amount: receipt.totalAmount || receipt.total,
-      payment_method: receipt.paymentMethod
-    });
+    const concepto = (receipt.items || [])
+      .map(item => item.description)
+      .filter(Boolean)
+      .join(', ');
+    const payload: any = {
+      folio: receipt.receiptNumber || receipt.id,
+      tutor_id: null,
+      paciente_id: esUuidReal(receipt.patientId) ? receipt.patientId!.trim() : null,
+      concepto: concepto || 'Venta / servicio veterinario',
+      monto: receipt.totalAmount || receipt.total || receipt.subtotal || 0,
+      metodo_pago: receipt.paymentMethod || null,
+      fecha: receipt.date || new Date().toISOString(),
+      terminal_folio: receipt.terminalFolio || null
+    };
+    if (esUuidReal(receipt.id)) payload.id = receipt.id.trim();
+    const { data: headerData, error: headerErr } = await supabase
+      .from('salud_animal_recibos')
+      .insert(payload)
+      .select('id')
+      .single();
 
-    if (headerErr) {
+    if (headerErr || !headerData?.id) {
       console.error('Supabase error inserting receipt header:', headerErr);
       return { success: false, error: extractErrorMessage(headerErr) };
     }
+    const reciboId = String(headerData.id);
 
     if (receipt.items && receipt.items.length > 0) {
-      const itemsToInsert = receipt.items.map(item => ({
-        id: item.id || ('item-' + Math.random().toString(36).substring(2, 9)),
-        receipt_id: receipt.id,
-        product_id: item.type === 'product' ? item.referenceId : null,
-        service_id: item.type === 'service' ? item.referenceId : null,
-        description: item.description,
-        quantity: item.quantity,
-        unit_price: item.unitPrice,
-        subtotal: item.subtotal || (item.quantity * item.unitPrice)
-      }));
+      // Columnas REALES de salud_animal_detalle_recibos: recibo_id,
+      // producto_id, servicio_id, descripcion, cantidad,
+      // precio_unitario, subtotal. producto_id/servicio_id solo si la
+      // referencia ya es uuid (un id local no se puede referenciar).
+      const itemsToInsert = receipt.items.map(item => {
+        const fila: any = {
+          recibo_id: reciboId,
+          producto_id: item.type === 'product' && esUuidReal(item.referenceId) ? item.referenceId!.trim() : null,
+          servicio_id: item.type === 'service' && esUuidReal(item.referenceId) ? item.referenceId!.trim() : null,
+          descripcion: item.description || 'Concepto',
+          cantidad: item.quantity || 1,
+          precio_unitario: item.unitPrice ?? 0,
+          subtotal: item.subtotal || ((item.quantity || 1) * (item.unitPrice ?? 0))
+        };
+        if (esUuidReal(item.id)) fila.id = item.id.trim();
+        return fila;
+      });
 
       const { error: itemErr } = await supabase.from('salud_animal_detalle_recibos').insert(itemsToInsert);
-      if (itemErr) console.error('Supabase error inserting receipt items:', itemErr);
+      if (itemErr) {
+        console.error('Supabase error inserting receipt items:', itemErr);
+        return { success: false, error: extractErrorMessage(itemErr), id: reciboId };
+      }
     }
 
-    return { success: true };
+    return { success: true, id: reciboId };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
@@ -1103,21 +1502,37 @@ export async function fetchSupplierPaymentsFromSupabase(): Promise<SupplierPayme
 }
 
 export async function insertSupplierPaymentToSupabase(payment: SupplierPayment): Promise<SyncResult> {
+  // Columnas REALES de salud_animal_pagos_proveedores: factura_id,
+  // folio_factura, proveedor, fecha, monto, metodo_pago, nota,
+  // comprobante_nombre, comprobante_url. No existen bill_id,
+  // bill_invoice_number, supplier_name, date, amount, payment_method,
+  // note, voucher_name ni voucher_url. factura_id solo si la factura ya
+  // tiene uuid; si no, el pago se vincula por folio_factura. El id lo
+  // genera la base si el local no es uuid, y se devuelve.
   try {
-    const { error } = await supabase.from('salud_animal_pagos_proveedores').insert({
-      id: payment.id,
-      bill_id: payment.billId,
-      bill_invoice_number: payment.billInvoiceNumber,
-      supplier_name: payment.supplierName,
-      date: sanitizeDateString(payment.date),
-      amount: payment.amount,
-      payment_method: payment.paymentMethod,
-      note: payment.note || null,
-      voucher_name: payment.voucherName || null,
-      voucher_url: payment.voucherUrl || null
-    });
+    const payload: any = {
+      factura_id: esUuidReal(payment.billId) ? payment.billId.trim() : null,
+      folio_factura: payment.billInvoiceNumber || null,
+      proveedor: payment.supplierName || null,
+      fecha: sanitizeDateString(payment.date),
+      monto: payment.amount ?? 0,
+      metodo_pago: payment.paymentMethod || null,
+      nota: payment.note || null,
+      comprobante_nombre: payment.voucherName || null,
+      comprobante_url: payment.voucherUrl || null
+    };
+    if (esUuidReal(payment.id)) payload.id = payment.id.trim();
+    const { data, error } = await supabase
+      .from('salud_animal_pagos_proveedores')
+      .insert(payload)
+      .select('id')
+      .single();
     if (error) console.error('Supabase error inserting supplier payment:', error);
-    return { success: !error, error: extractErrorMessage(error) };
+    return {
+      success: !error,
+      error: extractErrorMessage(error),
+      id: data?.id ? String(data.id) : undefined
+    };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Error de conexión' };
   }
