@@ -100,6 +100,12 @@ async function usuarioConSesion(): Promise<{
   }
 }
 
+/** ¿Hay sesión de Supabase Auth? Sin sesión, el POS trabaja en modo
+ *  local y no se intenta ninguna escritura (ver encabezado). */
+export async function haySesionAuthPos(): Promise<boolean> {
+  return (await usuarioConSesion()) !== null;
+}
+
 async function insertar(
   tabla: string,
   fila: Record<string, unknown>

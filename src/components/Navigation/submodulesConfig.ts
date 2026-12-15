@@ -45,6 +45,7 @@ export const getSubmodulesForModule = (activeModule: ActiveModule): SubmoduleCon
         { id: 'historial-cobros', label: 'Historial de cobros', icon: 'receipt_long' },
         // POS y control antifraude (Prompt Maestro, migración 0005).
         { id: 'caja-pos', label: 'Caja y turnos', icon: 'account_balance_wallet' },
+        { id: 'conceptos-precios', label: 'Conceptos y precios', icon: 'sell' },
         { id: 'reporte-trabajadores', label: 'Reporte de trabajadores', icon: 'group' },
       ];
     case 'whatsapp':
