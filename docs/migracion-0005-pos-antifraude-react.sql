@@ -4,7 +4,14 @@
 -- Proyecto Supabase REACT: "nextli" (el de https://salud-animal.vercel.app/)
 -- ¡NO aplicar en el proyecto vanilla (yfoemsuaerloshvubtpf) ni en el viejo!
 --
--- Estado: ESCRITA, NO APLICADA (2026-12-09).
+-- Estado: REESCRITA contra el esquema REAL de nextli, NO APLICADA
+-- (reescritura 2026-12-15; versión anterior guardada como
+-- migracion-0005-pos-antifraude-react.original.sql.txt).
+-- La primera versión se escribió contra el esquema del repo
+-- (VARCHAR(50) + columnas en inglés) y habría fallado al aplicarla:
+-- el esquema real (volcado 2026-12-09, docs/esquema-real-nextli-2026-12-09.md
+-- en el checkout de revisión) usa PK uuid + columnas en español en las
+-- 16 tablas salud_animal_* y 12 vistas adaptadoras vw_*.
 -- Origen: adaptación de las migraciones vanilla 0001-pos-core.sql,
 -- 0002-consulta-receta-agenda.sql y 0003-cambio-turno-credenciales.sql del
 -- Prompt Maestro. NADA de este archivo se copió literal: todas las tablas
@@ -14,8 +21,20 @@
 --
 -- ADAPTACIONES PRINCIPALES (ver docs/POS-ANTIFRAUDE-REACT.md para el detalle):
 --   * Todas las tablas nuevas llevan el prefijo salud_animal_pos_*.
---   * Las PK son VARCHAR(50) como en el resto del esquema React (la app
---     genera ids tipo 'pos-...' en el navegador); NO uuid.
+--   * DECISIÓN DE TIPOS DE ID (2026-12-15): las PK de las tablas POS se
+--     quedan en VARCHAR(50) porque el frontend ya genera ids legibles
+--     ('pos-cuenta-<timestamp>-<aleatorio>', generarIdPos en posService.ts)
+--     y cambiarlas a uuid obligaría a reescribir ese código y las RPC que
+--     reciben p_id varchar(50). Las FK INTERNAS entre tablas POS son por
+--     tanto varchar(50). En cambio, TODA FK hacia una tabla salud_animal_*
+--     preexistente es uuid, porque esas PK reales son uuid:
+--     pos_conceptos.servicio_id/producto_id,
+--     pos_cuentas.patient_id/consulta_id/recibo_id y
+--     consultas_clinicas.proxima_cita_id. Impacto en el TypeScript: los ids
+--     de paciente/consulta/recibo/servicio/producto que ya viajan como
+--     string deben ser el uuid real de la fila (no un id local tipo
+--     'patient-...'); si la app manda un id que no es uuid válido,
+--     Postgres rechazará el insert. Los ids POS propios no cambian.
 --   * clientes -> salud_animal_tutores; mascotas -> salud_animal_pacientes;
 --     citas -> salud_animal_turnos_clinica (+ peluquería);
 --     expedientes_medicos -> salud_animal_consultas_clinicas;
@@ -32,22 +51,35 @@
 --     en modo local (lo avisa en pantalla); al fusionar la PR #3 y entrar
 --     con Supabase Auth, las políticas empiezan a aplicarse.
 --   * La semilla de conceptos se toma DEL CATÁLOGO QUE YA EXISTE
---     (salud_animal_catalogo_servicios y salud_animal_productos) y
+--     (salud_animal_catalogo_servicios: nombre/precio/activo, SIN categoría;
+--     salud_animal_productos: nombre/categoria/precio_venta, SIN sku) y
 --     conserva sus precios. Solo los conceptos sin precio quedan en 0.00
 --     (P5 del maestro: el admin pone los precios en el panel).
+--   * VETERINARIO DE LA CONSULTA: salud_animal_consultas_clinicas NO tiene
+--     columna de veterinario (la vista real devuelve NULL::text AS
+--     "vetName"; el veterinario solo existe como texto en
+--     turnos_clinica.veterinario y dosis_vacunas.veterinario). Solución
+--     mínima (§9): columnas nuevas veterinario_user_key (FK text a
+--     pos_perfiles_trabajador), veterinario_nombre y veterinario_cedula
+--     como foto fija al momento de atender, para que la receta muestre
+--     nombre y cédula aunque el perfil cambie después. El frontend debe
+--     llenarlas al guardar la consulta (ver §9 y §11.9).
 --   * La receta usa perfiles_trabajador con user_key TEXT; la semilla es
 --     solo el dato de referencia del PDF oficial (MVZ. Efrén Chávez,
 --     cédula 1566897) con clave 'referencia-efren-chavez'.
+--   * turnos_clinica YA tiene source y whatsapp_phone (migración 0004, la
+--     usa el PR #3): esta migración NO añade origen ni whatsapp_phone.
 --
 -- ORDEN DE APLICACIÓN (en el SQL Editor del proyecto "nextli"):
 --   1. Verificar que no haya solapamientos en salud_animal_turnos_clinica
---      (consulta de verificación al final, §9): si hay, resolverlos antes
---      de aplicar el trigger anti-solapamiento.
+--      (consulta previa del §15.1): si hay, resolverlos antes de aplicar
+--      el trigger anti-solapamiento.
 --   2. Ejecutar este archivo completo en UNA sola transacción.
---   3. Correr las consultas de verificación del §9 y confirmar conteos.
+--   3. Correr las consultas de verificación del §15 y confirmar conteos.
 --   4. NO tocar las tablas salud_animal_* existentes: solo se añaden
---      columnas nuevas (sintomas, recomendaciones, proxima_cita_id,
---      origen, whatsapp_phone) con ADD COLUMN IF NOT EXISTS.
+--      columnas nuevas a consultas_clinicas (sintomas, recomendaciones,
+--      proxima_cita_id, veterinario_user_key, veterinario_nombre,
+--      veterinario_cedula) con ADD COLUMN IF NOT EXISTS.
 --
 -- Todas las horas se generan en el servidor con now() (timestamptz).
 -- La zona America/Mexico_City se usa para mostrar fechas en reportes.
@@ -111,8 +143,9 @@ create table if not exists public.salud_animal_pos_conceptos (
     check (categoria in ('consulta', 'estudio', 'analisis', 'servicio', 'medicamento', 'otro')),
   precio_mxn numeric(12,2) not null default 0 check (precio_mxn >= 0),
   requiere_receta boolean not null default false,
-  servicio_id varchar(50) references public.salud_animal_catalogo_servicios (id) on delete set null,
-  producto_id varchar(50) references public.salud_animal_productos (id) on delete set null,
+  -- FK a tablas preexistentes: uuid, porque sus PK reales son uuid.
+  servicio_id uuid references public.salud_animal_catalogo_servicios (id) on delete set null,
+  producto_id uuid references public.salud_animal_productos (id) on delete set null,
   activo boolean not null default true,
   creado_por text,
   created_at timestamptz not null default now(),
@@ -126,7 +159,7 @@ create index if not exists idx_pos_conceptos_activo on public.salud_animal_pos_c
 -- 2. Vademécum (medicamentos). Un medicamento ES un concepto de categoría
 --    "medicamento"; aquí vive su presentación, principio activo y dosis
 --    habitual para el autocompletado y el copiloto. Hoy los medicamentos
---    viven como texto libre en salud_animal_consultas_clinicas.prescription;
+--    viven como texto libre en salud_animal_consultas_clinicas.tratamiento;
 --    el histórico se migra al catálogo a mano desde el panel (no hay
 --    JSONB que migrar en React).
 -- ============================================================================
@@ -200,9 +233,12 @@ as $$ select 'CTA-' || lpad(nextval('public.salud_animal_pos_folio_cuenta_seq'):
 create table if not exists public.salud_animal_pos_cuentas (
   id varchar(50) primary key,
   folio text not null default public.salud_animal_pos_generar_folio_cuenta() unique,
-  patient_id varchar(50) references public.salud_animal_pacientes (id) on delete set null,
-  consulta_id varchar(50) references public.salud_animal_consultas_clinicas (id) on delete set null,
-  recibo_id varchar(50) references public.salud_animal_recibos (id) on delete set null,
+  -- FK a tablas preexistentes: uuid (PK reales uuid). Se conserva el
+  -- nombre patient_id porque el frontend ya lo usa; el valor debe ser el
+  -- uuid real del paciente, no un id local.
+  patient_id uuid references public.salud_animal_pacientes (id) on delete set null,
+  consulta_id uuid references public.salud_animal_consultas_clinicas (id) on delete set null,
+  recibo_id uuid references public.salud_animal_recibos (id) on delete set null,
   trabajador text not null,
   estado text not null default 'abierta'
     check (estado in ('abierta', 'cobrada', 'cancelada', 'cerrada_sin_cobro')),
@@ -390,34 +426,56 @@ create table if not exists public.salud_animal_pos_respaldos (
 
 -- ============================================================================
 -- 9. Columnas nuevas en tablas React existentes (NO se toca nada más)
---    * salud_animal_consultas_clinicas: sintomas, recomendaciones y el
---      vínculo con la cita real de seguimiento (proxima_cita_id). Antes
---      no existían: los síntomas y las recomendaciones vivían mezclados
---      dentro de notes; proxima_revision era solo una fecha suelta.
---    * salud_animal_turnos_clinica: origen (telefono|portal|presencial|
---      whatsapp) y whatsapp_phone. La app hoy guarda source/whatsappPhone
---      solo en memoria; con estas columnas el origen persiste. El bot de
---      WhatsApp que las cree solo es trabajo posterior (el mínimo viable
---      es que recepción registre las citas que llegan por WhatsApp).
+--    * salud_animal_consultas_clinicas (real: id uuid, paciente_id uuid,
+--      fecha timestamptz, motivo, diagnostico, tratamiento, peso_kg,
+--      temperatura_c, costo, pagado): se añaden sintomas, recomendaciones
+--      y el vínculo con la cita real de seguimiento (proxima_cita_id uuid,
+--      porque turnos_clinica.id es uuid). Antes no existían: los síntomas
+--      y las recomendaciones vivían mezclados dentro de diagnostico.
+--    * VETERINARIO QUE ATENDIÓ: consultas_clinicas no tiene ninguna
+--      columna de veterinario/usuario (la vista real devuelve
+--      NULL::text AS "vetName"). El veterinario solo existe como texto
+--      libre en turnos_clinica.veterinario y dosis_vacunas.veterinario,
+--      sin cédula. Solución mínima: tres columnas nuevas —
+--      veterinario_user_key (FK text a pos_perfiles_trabajador.user_key,
+--      el usuario con sesión que atendió), veterinario_nombre y
+--      veterinario_cedula como foto fija capturada al guardar la
+--      consulta, para que la receta impresa no cambie si el perfil se
+--      edita después. QUÉ DEBE CAMBIAR EL FRONTEND: al guardar la
+--      consulta, escribir estas tres columnas (user_key del usuario con
+--      sesión + nombre/cédula desde pos_perfiles_trabajador); mientras no
+--      lo haga, quedarán NULL y la receta deberá caer al perfil de
+--      referencia. Las consultas históricas quedan NULL: no hay fuente
+--      para reconstruir quién atendió cada una.
+--    * salud_animal_turnos_clinica: NO se añade nada. Ya tiene source
+--      (text, default 'pagina', migración 0004, la usa el PR #3) y
+--      whatsapp_phone (migración 0004). La primera versión de esta
+--      migración añadía una columna origen duplicada; se reutiliza
+--      source tal cual (valores que usa la app: 'pagina' | 'whatsapp').
 -- ============================================================================
 
 alter table public.salud_animal_consultas_clinicas
   add column if not exists sintomas text,
   add column if not exists recomendaciones text,
-  add column if not exists proxima_cita_id varchar(50)
-    references public.salud_animal_turnos_clinica (id) on delete set null;
+  add column if not exists proxima_cita_id uuid
+    references public.salud_animal_turnos_clinica (id) on delete set null,
+  add column if not exists veterinario_user_key text
+    references public.salud_animal_pos_perfiles_trabajador (user_key) on delete set null,
+  add column if not exists veterinario_nombre text,
+  add column if not exists veterinario_cedula text;
 
 comment on column public.salud_animal_consultas_clinicas.sintomas is
-  'Síntomas observados. Antes no existía: el motivo es la razón de la visita; los síntomas son lo observado.';
+  'Síntomas observados. Antes no existía: motivo es la razón de la visita; los síntomas son lo observado.';
 comment on column public.salud_animal_consultas_clinicas.recomendaciones is
-  'Recomendaciones al tutor. Antes se mezclaban dentro de notes.';
+  'Recomendaciones al tutor. Antes se mezclaban dentro de diagnostico.';
 comment on column public.salud_animal_consultas_clinicas.proxima_cita_id is
-  'Cita real de seguimiento creada desde la consulta. Distinta de una fecha suelta: esta cita sí existe en la agenda.';
-
-alter table public.salud_animal_turnos_clinica
-  add column if not exists origen text not null default 'pagina'
-    check (origen in ('telefono', 'portal', 'presencial', 'whatsapp', 'pagina')),
-  add column if not exists whatsapp_phone text;
+  'Cita real de seguimiento creada desde la consulta (uuid de turnos_clinica). Distinta de una fecha suelta: esta cita sí existe en la agenda.';
+comment on column public.salud_animal_consultas_clinicas.veterinario_user_key is
+  'Usuario (user_key de pos_perfiles_trabajador) del veterinario que atendió. La tabla no tenía ninguna columna de veterinario.';
+comment on column public.salud_animal_consultas_clinicas.veterinario_nombre is
+  'Nombre del veterinario que atendió, foto fija al guardar la consulta, para la receta.';
+comment on column public.salud_animal_consultas_clinicas.veterinario_cedula is
+  'Cédula profesional del veterinario que atendió, foto fija al guardar la consulta, para la receta.';
 
 -- ============================================================================
 -- 10. Triggers de integridad
@@ -567,8 +625,11 @@ create trigger trg_pos_pago_saldo
   for each row execute function public.salud_animal_pos_trg_pago_no_excede_saldo();
 
 -- 10.5 Anti-solapamiento en la agenda médica: dos citas no pueden ocupar
---      el mismo hueco. ANTES DE APLICAR, verificar con la consulta del §13
---      que no haya solapamientos ya guardados; si los hay, resolverlos
+--      el mismo hueco. Columnas REALES de turnos_clinica: fecha (date),
+--      hora (text, p. ej. '10:00'), estado (text, default 'pending'; la
+--      app usa 'pending' | 'confirmed' | 'cancelled' | 'completed').
+--      ANTES DE APLICAR, verificar con la consulta previa del §15.1 que
+--      no haya solapamientos ya guardados; si los hay, resolverlos
 --      primero o este trigger rechazará también las citas viejas al
 --      actualizarlas.
 create or replace function public.salud_animal_pos_trg_anti_solapamiento_cita()
@@ -576,24 +637,25 @@ returns trigger
 language plpgsql
 as $$
 declare
-  v_fin_new time;
   v_existe boolean;
 begin
-  if new.status = 'cancelled' then
+  if new.estado = 'cancelled' then
     return new;
   end if;
-  -- Duración por defecto 60 minutos si no hay hora de fin guardada.
-  -- La app React no guarda end_time en salud_animal_turnos_clinica; por
-  -- eso el solapamiento se evalúa a la hora exacta y a la hora siguiente.
+  -- La tabla real no guarda hora de fin ni duración; por eso el
+  -- solapamiento se evalúa sobre el mismo hueco exacto (fecha + hora).
+  -- OJO: hora es text; la comparación es exacta, así que '10:00' y
+  -- '10:00:00' se considerarían huecos distintos. La app debe guardar
+  -- siempre el mismo formato ('HH:MM').
   select exists (
     select 1 from public.salud_animal_turnos_clinica c
-    where c.date = new.date
-      and c.id <> coalesce(new.id, '')
-      and c.status <> 'cancelled'
-      and c.time = new.time
+    where c.fecha = new.fecha
+      and c.id is distinct from new.id
+      and coalesce(c.estado, 'pending') <> 'cancelled'
+      and c.hora = new.hora
   ) into v_existe;
   if v_existe then
-    raise exception 'Ya existe una cita médica el % a las %', new.date, new.time;
+    raise exception 'Ya existe una cita médica el % a las %', new.fecha, new.hora;
   end if;
   return new;
 end;
@@ -601,7 +663,7 @@ $$;
 
 drop trigger if exists trg_pos_cita_sin_solape on public.salud_animal_turnos_clinica;
 create trigger trg_pos_cita_sin_solape
-  before insert or update of date, time, status on public.salud_animal_turnos_clinica
+  before insert or update of fecha, hora, estado on public.salud_animal_turnos_clinica
   for each row execute function public.salud_animal_pos_trg_anti_solapamiento_cita();
 
 -- ============================================================================
@@ -816,20 +878,38 @@ end;
 $$;
 
 -- 11.9 Nombre + cédula del veterinario que atendió una consulta (receta).
-create or replace function public.salud_animal_pos_veterinario_de_consulta(p_consulta_id varchar(50))
+--      consultas_clinicas NO tenía columna de veterinario (la primera
+--      versión leía c.vet_name, que no existe; la vista real devuelve
+--      NULL::text AS "vetName"). Ahora lee las columnas nuevas del §9:
+--      primero la foto fija (veterinario_nombre/veterinario_cedula) y, si
+--      falta, el perfil ligado por veterinario_user_key. Si la consulta
+--      es histórica o el frontend aún no llena las columnas, devuelve
+--      una fila con NULLs y la receta cae al perfil de referencia.
+--      p_consulta_id es uuid porque consultas_clinicas.id es uuid; el
+--      frontend debe pasar el uuid real de la consulta.
+create or replace function public.salud_animal_pos_veterinario_de_consulta(p_consulta_id uuid)
 returns table (nombre text, cedula text, titulo text)
 language sql stable security definer
 as $$
-  select p.titulo || ' ' || p.nombre_mostrar, p.cedula_profesional, p.titulo
+  select
+    case
+      when coalesce(c.veterinario_nombre, p.nombre_mostrar) is null then null
+      else coalesce(p.titulo, 'MVZ.') || ' ' || coalesce(c.veterinario_nombre, p.nombre_mostrar)
+    end,
+    coalesce(c.veterinario_cedula, p.cedula_profesional),
+    coalesce(p.titulo, 'MVZ.')
   from public.salud_animal_consultas_clinicas c
-  join public.salud_animal_pos_perfiles_trabajador p
-    on p.user_key = c.vet_name
+  left join public.salud_animal_pos_perfiles_trabajador p
+    on p.user_key = c.veterinario_user_key
   where c.id = p_consulta_id;
 $$;
 
 -- ============================================================================
--- 12. RLS en las tablas POS nuevas (las tablas salud_animal_* existentes
---     mantienen RLS desactivado, como hoy).
+-- 12. RLS en las tablas POS nuevas. Las tablas salud_animal_* existentes
+--     no se tocan: en el esquema real 10 tienen RLS activado con una
+--     política ALL permisiva (sa_all_*) y 6 lo tienen desactivado
+--     (incluidas turnos_clinica y turnos_peluqueria). Endurecer eso es
+--     trabajo aparte, con Supabase Auth en uso real.
 --     REGLA GENERAL: el trabajador solo ve sus propias cuentas activas; la
 --     auditoría y los registros de borrado solo para admin/master. La
 --     verificación de rol vive en el servidor (rol_actual), no en la UI.
@@ -950,16 +1030,18 @@ create policy pos_respaldos_ver on public.salud_animal_pos_respaldos
 -- 13. Vistas para la app (nombres en camelCase, como el resto del esquema)
 -- ============================================================================
 
+-- Vista nueva (no existía): nombres reales pacientes.nombre /
+-- pacientes.tutor_id / tutores.nombre.
 create or replace view public.salud_animal_vw_pos_cuentas as
-select c.id, c.folio, c.patient_id as "patientId", p.name as "patientName",
-  t.name as "ownerName", c.consulta_id as "consultaId",
+select c.id, c.folio, c.patient_id as "patientId", p.nombre as "patientName",
+  t.nombre as "ownerName", c.consulta_id as "consultaId",
   c.trabajador, c.estado,
   c.total_esperado as "totalEsperado", c.total_cobrado as "totalCobrado",
   c.motivo_cancelacion as "motivoCancelacion",
   c.created_at as "createdAt", c.cerrada_en as "cerradaEn"
 from public.salud_animal_pos_cuentas c
 left join public.salud_animal_pacientes p on p.id = c.patient_id
-left join public.salud_animal_tutores t on t.id = p.owner_id;
+left join public.salud_animal_tutores t on t.id = p.tutor_id;
 
 create or replace view public.salud_animal_vw_pos_turnos_caja as
 select id, usuario, nombre_turno as "nombreTurno",
@@ -968,24 +1050,42 @@ select id, usuario, nombre_turno as "nombreTurno",
 from public.salud_animal_pos_turnos_caja;
 
 -- La vista de consultas clínicas ahora expone también los campos nuevos.
+-- CREATE OR REPLACE VIEW exige conservar las columnas existentes en el
+-- mismo orden y tipo; las nuevas van SOLO AL FINAL. Definición real
+-- (volcado 2026-12-09): id, "patientId" (paciente_id), date (fecha),
+-- "vetName" (NULL::text), notes (diagnostico), prescription
+-- (tratamiento), attachments (NULL::text[]), "attachmentUrls"
+-- (NULL::text[]), "prescriptionUrl" (NULL::text), "createdAt".
+-- Único cambio dentro de las columnas existentes: "vetName" ahora lee
+-- veterinario_nombre (text, mismo tipo y posición) en vez de NULL fijo.
 create or replace view public.salud_animal_vw_consultas_clinicas as
-select id, patient_id as "patientId", date, vet_name as "vetName", notes,
-  prescription, attachments, attachment_urls as "attachmentUrls",
-  prescription_url as "prescriptionUrl",
+select id, paciente_id as "patientId", fecha as date,
+  veterinario_nombre as "vetName", diagnostico as notes,
+  tratamiento as prescription, null::text[] as attachments,
+  null::text[] as "attachmentUrls", null::text as "prescriptionUrl",
+  created_at as "createdAt",
+  -- Columnas nuevas, solo al final:
   sintomas, recomendaciones, proxima_cita_id as "proximaCitaId",
-  created_at as "createdAt"
+  veterinario_user_key as "veterinarioUserKey",
+  veterinario_cedula as "veterinarioCedula"
 from public.salud_animal_consultas_clinicas;
 
--- La vista de turnos de clínica expone el origen y el teléfono de WhatsApp.
+-- La vista de turnos de clínica NO cambia: la definición real ya expone
+-- source, "whatsappPhone" y "reminderSentAt" (migración 0004). Se
+-- reescribe idéntica a la real para dejar constancia de que no se añade
+-- ninguna columna (la primera versión metía a.origen en medio y perdía
+-- reminderSentAt, lo que habría roto el CREATE OR REPLACE y el PR #3).
 create or replace view public.salud_animal_vw_turnos_clinica as
-select a.id, a.patient_id as "patientId", p.name as "patientName",
-  p.species, p.breed, t.name as "ownerName", a.vet_name as "vetName",
-  to_char(a.date, 'YYYY-MM-DD') as date, a.time, a.reason, a.status,
-  a.notes, a.origen, a.whatsapp_phone as "whatsappPhone",
-  a.created_at as "createdAt"
+select a.id, a.paciente_id as "patientId", p.nombre as "patientName",
+  p.especie as species, p.raza as breed, t.nombre as "ownerName",
+  a.veterinario as "vetName",
+  to_char(a.fecha, 'YYYY-MM-DD') as date, a.hora as "time",
+  a.motivo as reason, a.estado as status, a.notas as notes,
+  a.source, a.whatsapp_phone as "whatsappPhone",
+  a.reminder_sent_at as "reminderSentAt", a.created_at as "createdAt"
 from public.salud_animal_turnos_clinica a
-left join public.salud_animal_pacientes p on p.id = a.patient_id
-left join public.salud_animal_tutores t on t.id = p.owner_id;
+left join public.salud_animal_pacientes p on p.id = a.paciente_id
+left join public.salud_animal_tutores t on t.id = p.tutor_id;
 
 -- ============================================================================
 -- 14. Semillas
@@ -996,36 +1096,49 @@ left join public.salud_animal_tutores t on t.id = p.owner_id;
 --      veterinario tenga su usuario en el sistema.
 -- ============================================================================
 
+-- catalogo_servicios real: id uuid, nombre, descripcion, precio,
+-- duracion_min, activo. NO tiene categoría: la clasificación del concepto
+-- se infiere del nombre (y la descripción si ayuda).
+-- El id del concepto es 'pos-concepto-' + uuid = 49 caracteres, cabe en
+-- varchar(50).
 insert into public.salud_animal_pos_conceptos
   (id, codigo, nombre, categoria, precio_mxn, servicio_id, creado_por)
 select
-  'pos-concepto-' || s.id,
-  'SRV-' || upper(s.id),
-  s.name,
-  case when lower(s.category) like '%peluquer%' or lower(s.category) like '%estetic%' or lower(s.category) like '%baño%' or lower(s.category) like '%bano%'
-    then 'servicio'
-    when lower(s.name) like '%consulta%' then 'consulta'
-    when lower(s.name) like '%vacuna%' then 'servicio'
+  'pos-concepto-' || s.id::text,
+  'SRV-' || upper(s.id::text),
+  s.nombre,
+  case
+    when lower(s.nombre) like '%consulta%' then 'consulta'
+    when lower(s.nombre) like '%análisis%' or lower(s.nombre) like '%analisis%'
+      or lower(s.nombre) like '%laboratorio%' or lower(s.nombre) like '%hemograma%'
+      then 'analisis'
+    when lower(s.nombre) like '%radiograf%' or lower(s.nombre) like '%ultrasonido%'
+      or lower(s.nombre) like '%ecograf%' or lower(s.nombre) like '%estudio%'
+      then 'estudio'
     else 'servicio' end,
-  coalesce(s.price, 0),
+  coalesce(s.precio, 0),
   s.id,
   'migracion-0005'
 from public.salud_animal_catalogo_servicios s
-where s.is_active is distinct from false
+where s.activo is distinct from false
 on conflict (id) do nothing;
 
+-- productos real: id uuid, nombre, categoria, precio_venta, costo, stock,
+-- stock_minimo. NO tiene sku: el código se deriva del uuid.
+-- La categoría real que usa la app para medicamentos es 'Medicamentos'
+-- (valor por defecto en supabaseService); se aceptan variantes.
 insert into public.salud_animal_pos_conceptos
   (id, codigo, nombre, categoria, precio_mxn, producto_id, creado_por)
 select
-  'pos-concepto-' || p.id,
-  'PROD-' || upper(p.sku),
-  p.name,
+  'pos-concepto-' || p.id::text,
+  'PROD-' || upper(p.id::text),
+  p.nombre,
   'medicamento',
-  coalesce(p.price, 0),
+  coalesce(p.precio_venta, 0),
   p.id,
   'migracion-0005'
 from public.salud_animal_productos p
-where lower(p.category) = 'medicamentos'
+where lower(coalesce(p.categoria, '')) in ('medicamentos', 'medicamento', 'farmacia')
 on conflict (id) do nothing;
 
 -- Conceptos genéricos que el catálogo no cubre (precio 0.00, P5).
@@ -1043,12 +1156,18 @@ on conflict (user_key) do nothing;
 -- 15. Verificación (correr después de aplicar; los conteos dependen del
 --     catálogo que ya exista en "nextli")
 -- ============================================================================
--- -- 15.1 Antes de aplicar: ¿hay solapamientos en la agenda? Debe dar 0.
--- -- Si da más de 0, resolverlos antes o el trigger §10.5 rechazará
--- -- actualizaciones de esas citas.
--- SELECT a.date, a.time, COUNT(*) FROM public.salud_animal_turnos_clinica a
--- WHERE a.status <> 'cancelled'
--- GROUP BY a.date, a.time HAVING COUNT(*) > 1;
+-- -- 15.1 ANTES de aplicar: ¿hay solapamientos en la agenda? Debe dar 0
+-- -- filas. Si da más de 0, resolverlos antes (cancelar o mover las citas
+-- -- duplicadas) o el trigger §10.5 rechazará actualizaciones de esas
+-- -- citas. Columnas reales: fecha (date), hora (text), estado (text).
+-- SELECT a.fecha, a.hora, COUNT(*) FROM public.salud_animal_turnos_clinica a
+-- WHERE coalesce(a.estado, 'pending') <> 'cancelled'
+-- GROUP BY a.fecha, a.hora HAVING COUNT(*) > 1;
+-- -- Revisar también formatos de hora inconsistentes ('10:00' vs
+-- -- '10:00:00' no se detectan como el mismo hueco porque hora es text):
+-- SELECT DISTINCT hora FROM public.salud_animal_turnos_clinica ORDER BY hora;
+-- -- Y valores reales de estado/source antes de aplicar:
+-- SELECT DISTINCT estado, source FROM public.salud_animal_turnos_clinica;
 --
 -- -- 15.2 Conteos de tablas POS (todas deben existir; conceptos >= 2).
 -- SELECT 'pos_conceptos', COUNT(*) FROM public.salud_animal_pos_conceptos
@@ -1059,13 +1178,31 @@ on conflict (user_key) do nothing;
 -- UNION ALL SELECT 'pos_auditoria', COUNT(*) FROM public.salud_animal_pos_auditoria_eventos
 -- UNION ALL SELECT 'pos_borrado', COUNT(*) FROM public.salud_animal_pos_registros_borrado;
 --
--- -- 15.3 Columnas nuevas en tablas existentes.
--- SELECT column_name FROM information_schema.columns
+-- -- 15.3 Columnas nuevas en consultas_clinicas (deben salir las 6) y
+-- -- confirmación de que turnos_clinica conserva source/whatsapp_phone/
+-- -- reminder_sent_at de la migración 0004 y NO ganó ninguna columna origen.
+-- SELECT column_name, data_type FROM information_schema.columns
 -- WHERE table_name = 'salud_animal_consultas_clinicas'
---   AND column_name IN ('sintomas', 'recomendaciones', 'proxima_cita_id');
+--   AND column_name IN ('sintomas', 'recomendaciones', 'proxima_cita_id',
+--     'veterinario_user_key', 'veterinario_nombre', 'veterinario_cedula');
 -- SELECT column_name FROM information_schema.columns
 -- WHERE table_name = 'salud_animal_turnos_clinica'
---   AND column_name IN ('origen', 'whatsapp_phone');
+--   AND column_name IN ('source', 'whatsapp_phone', 'reminder_sent_at', 'origen');
+-- -- Tipos de las FK hacia tablas preexistentes (deben ser uuid):
+-- SELECT table_name, column_name, data_type FROM information_schema.columns
+-- WHERE (table_name = 'salud_animal_pos_conceptos'
+--     AND column_name IN ('servicio_id', 'producto_id'))
+--   OR (table_name = 'salud_animal_pos_cuentas'
+--     AND column_name IN ('patient_id', 'consulta_id', 'recibo_id'))
+--   OR (table_name = 'salud_animal_consultas_clinicas'
+--     AND column_name = 'proxima_cita_id');
+-- -- Vistas: vw_consultas_clinicas debe conservar sus 10 columnas
+-- -- originales en orden y traer las nuevas al final; vw_turnos_clinica
+-- -- debe seguir trayendo reminderSentAt.
+-- SELECT column_name, ordinal_position FROM information_schema.columns
+-- WHERE table_name IN ('salud_animal_vw_consultas_clinicas',
+--   'salud_animal_vw_turnos_clinica')
+-- ORDER BY table_name, ordinal_position;
 --
 -- -- 15.4 Inmutabilidad: debe dar ERROR (el trigger bloquea el UPDATE).
 -- -- UPDATE public.salud_animal_pos_auditoria_eventos SET accion = 'prueba';

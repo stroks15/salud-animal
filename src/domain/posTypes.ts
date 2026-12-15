@@ -3,11 +3,15 @@
 // Prompt Maestro). Espejo en TypeScript de las tablas
 // salud_animal_pos_* de docs/migracion-0005-pos-antifraude-react.sql.
 //
-// Convenciones heredadas del sistema React:
-// - Los ids son string con prefijo legible ('pos-cuenta-...'), como el
-//   resto de la app (ids VARCHAR(50) en Supabase, no UUID).
-// - Los usuarios se identifican por su usuario/correo del login (TEXT),
-//   no por UUID de Auth, hasta que se fusione la PR #3.
+// Convenciones (esquema real de nextli, migración 0005 reescrita):
+// - Las PK de las tablas POS son string con prefijo legible
+//   ('pos-cuenta-...', VARCHAR(50) en Supabase, no UUID).
+// - Las FK hacia tablas preexistentes (patientId, consultaId,
+//   reciboId, servicioId, productoId) son uuid reales de esas filas:
+//   un id local tipo 'patient-...' nunca se envía a la base (modo
+//   local, ver posSupabase.ts).
+// - Los usuarios se identifican por su usuario/correo del login (TEXT,
+//   user_key), no por UUID de Auth, hasta que se fusione la PR #3.
 // - Los montos son MXN (number con 2 decimales).
 // ============================================================================
 

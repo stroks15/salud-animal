@@ -8,7 +8,8 @@ import { SearchablePatientSelect } from '../Common/SearchablePatientSelect';
 import { AutoResizeTextarea } from '../Common/AutoResizeTextarea';
 import { calculateEndTime } from '../../domain/services/agendaService';
 import { agregarCargoACuenta, cargoAutomaticoConsulta, crearCuentaPos } from '../../domain/services/posService';
-import { actualizarConsultaClinicaReciente, insertarCargoPos, insertarCuentaPos, obtenerConceptosPos } from '../../domain/services/posSupabase';
+import { actualizarConsultaClinicaReciente, esUuidValido, insertarCargoPos, insertarCuentaPos, obtenerConceptosPos } from '../../domain/services/posSupabase';
+import { loadSavedUserSession } from '../../domain/services/authService';
 import { ConsultaCopilotoPanel, type ProximaCitaElegida } from './ConsultaCopilotoPanel';
 import type { MedicamentoCatalogo } from '../../domain/services/copilotoService';
 
@@ -48,7 +49,10 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
 }) => {
   const [targetPatientId, setTargetPatientId] = useState<string>(selectedPatient.id);
   const [vetName, setVetName] = useState(currentVetName || 'Veterinaria');
-  const [vetLicenseNumber, setVetLicenseNumber] = useState('MP 8472-VET');
+  // Sin cédula de ejemplo: si el perfil del veterinario no tiene
+  // cédula registrada, la receta usa la de referencia del PDF oficial
+  // (migración 0005) y veterinario_cedula queda null en la base.
+  const [vetLicenseNumber, setVetLicenseNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [notesError, setNotesError] = useState(false);
   const [showPrescription, setShowPrescription] = useState(false);
@@ -134,22 +138,35 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
     proximaCitaId?: string;
   }) => {
     void (async () => {
+      // Modo local: paciente sin uuid de Supabase (datos demo) no
+      // intenta escribir ni la cuenta POS ni los campos de la consulta.
+      if (!esUuidValido(data.patientId)) return;
+      // trabajador/creado_por guardan el usuario/correo del login
+      // (user_key), no el nombre visible, como pide la migración 0005.
+      const usuarioClave = loadSavedUserSession()?.username || vetName;
       try {
         const conceptos = await obtenerConceptosPos();
-        const precioConsulta =
-          conceptos.find((c) => c.nombre.toLowerCase().includes('consulta'))?.precioMxn ?? 0;
+        const conceptoConsulta = conceptos.find((c) =>
+          c.nombre.toLowerCase().includes('consulta')
+        );
+        const precioConsulta = conceptoConsulta?.precioMxn ?? 0;
         const base = crearCuentaPos({
           patientId: data.patientId,
           patientName: currentPatient.name,
           ownerName: currentPatient.ownerName,
-          trabajador: vetName,
+          trabajador: usuarioClave,
           folio: `CTA-${Date.now().toString().slice(-6)}`
         });
         const { cuenta, cargo } = agregarCargoACuenta(base, {
-          ...cargoAutomaticoConsulta({ precioConsulta, creadoPor: vetName })
+          ...cargoAutomaticoConsulta({ precioConsulta, creadoPor: usuarioClave }),
+          conceptoId: conceptoConsulta?.id
         });
-        await insertarCuentaPos(cuenta);
-        await insertarCargoPos(cargo);
+        const resCuenta = await insertarCuentaPos(cuenta);
+        // El cargo solo se inserta si la cuenta quedó en la base; si la
+        // cuenta quedó en modo local, el cargo también (sin FK rota).
+        if (resCuenta.success) {
+          await insertarCargoPos(cargo);
+        }
       } catch {
         // El cargo POS es un registro de control interno: si Supabase no
         // está configurado o la migración 0005 no está aplicada, la
@@ -159,7 +176,9 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
         await actualizarConsultaClinicaReciente(data.patientId, {
           sintomas: data.sintomas,
           recomendaciones: data.recomendaciones,
-          proximaCitaId: data.proximaCitaId
+          proximaCitaId: data.proximaCitaId,
+          veterinarioUserKey: loadSavedUserSession()?.username,
+          veterinarioNombre: vetName
         });
       } catch {
         // La consulta ya se guardó; los campos estructurados se pueden
@@ -239,8 +258,10 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
         source: 'pagina'
       };
       const resCita = await insertMedicalAppointmentToSupabase(nuevaCita);
-      if (resCita.success) {
-        proximaCitaId = citaId;
+      if (resCita.success && resCita.id) {
+        // proxima_cita_id es FK uuid a turnos_clinica: se guarda el
+        // uuid real que generó la base, nunca el id local 'app-...'.
+        proximaCitaId = resCita.id;
       } else {
         setModalNotif({
           isOpen: true,
@@ -356,12 +377,12 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
               />
             </div>
             <div className="flex items-center gap-xs">
-              <label className="font-label-md text-on-surface-variant text-[10px] font-medium">Matrícula:</label>
+              <label className="font-label-md text-on-surface-variant text-[10px] font-medium">Cédula profesional:</label>
               <input
                 type="text"
                 value={vetLicenseNumber}
                 onChange={(e) => setVetLicenseNumber(e.target.value)}
-                placeholder=""
+                placeholder="Del perfil; si no, referencia"
                 className="bg-surface-container border border-outline-variant/80 rounded-lg py-1 px-2.5 text-on-surface font-semibold text-xs outline-none focus:ring-2 focus:ring-secondary shadow-xs w-32"
               />
             </div>

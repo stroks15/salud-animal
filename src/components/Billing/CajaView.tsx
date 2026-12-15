@@ -20,7 +20,7 @@
 // posService.ts (puro) y en las RPC/triggers del servidor.
 // ============================================================================
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Patient, Product, ServiceCatalogItem } from '../../domain/types';
 import { loadSavedUserSession } from '../../domain/services/authService';
 import { isSupabaseConfigured } from '../../domain/supabaseClient';
@@ -41,6 +41,7 @@ import {
   validarRetiroDobleConfirmacion
 } from '../../domain/services/posService';
 import {
+  esUuidValido,
   insertarCargoPos,
   insertarCorteCajaPos,
   insertarCuentaPos,
@@ -80,8 +81,22 @@ interface ConceptoLocal {
 
 export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, products }) => {
   const sesion = loadSavedUserSession();
-  const usuarioActual = sesion?.name || 'Usuario';
+  // En la base, trabajador/creado_por guardan el usuario/correo del
+  // login (user_key de la migración 0005); el nombre es solo para
+  // mostrar en pantalla.
+  const usuarioActual = sesion?.username || sesion?.name || 'Usuario';
+  const nombreUsuario = sesion?.name || usuarioActual;
   const rolActual = sesion?.role || 'Recepcion';
+
+  // Qué quedó realmente en Supabase: si una cuenta o el turno quedaron
+  // en modo local, sus cargos/pagos/cortes no se intentan escribir
+  // (la FK apuntaría a una fila que no existe en la base).
+  const cuentasSincronizadasRef = useRef<Set<string>>(new Set());
+  // Sincronización en curso por cuenta: un cargo/pago capturado justo
+  // después de abrir la cuenta espera a que la cuenta quede en la base
+  // en vez de perderse por llegar antes que el insert.
+  const sincronizacionCuentaRef = useRef<Map<string, Promise<boolean>>>(new Map());
+  const [turnoSincronizado, setTurnoSincronizado] = useState(false);
 
   const [turno, setTurno] = useState<PosTurnoCaja | null>(null);
   const [cuentas, setCuentas] = useState<PosCuenta[]>([]);
@@ -135,6 +150,12 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
 
   // Conceptos POS construidos desde los catálogos React que ya existen.
   // Los precios vienen del catálogo; el admin los cambia en Inventario.
+  // OJO con los ids: s.id/p.id son el uuid real del servicio/producto
+  // cuando vienen de Supabase, pero concepto_id es FK a
+  // salud_animal_pos_conceptos, donde la semilla de la migración 0005
+  // creó cada concepto como 'pos-concepto-<uuid>'. Mandar el uuid
+  // crudo (o un id local tipo 'srv-1') rompería la FK, así que el
+  // conceptoId se traduce aquí y queda undefined en modo local.
   const conceptos: ConceptoLocal[] = useMemo(() => {
     const lista: ConceptoLocal[] = servicesCatalog
       .filter((s) => s.isActive !== false)
@@ -144,12 +165,19 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         categoria: s.category,
         precio: s.price,
         origen: (s.name.toLowerCase().includes('consulta') ? 'consulta' : 'servicio') as ConceptoLocal['origen'],
-        conceptoId: s.id
+        conceptoId: esUuidValido(s.id) ? `pos-concepto-${s.id}` : undefined
       }));
     products
       .filter((p) => p.category === 'Medicamentos')
       .forEach((p) =>
-        lista.push({ id: `prod-${p.id}`, nombre: p.name, categoria: p.category, precio: p.price, origen: 'venta', conceptoId: p.id })
+        lista.push({
+          id: `prod-${p.id}`,
+          nombre: p.name,
+          categoria: p.category,
+          precio: p.price,
+          origen: 'venta',
+          conceptoId: esUuidValido(p.id) ? `pos-concepto-${p.id}` : undefined
+        })
       );
     return lista;
   }, [servicesCatalog, products]);
@@ -165,7 +193,10 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
 
   useEffect(() => {
     void obtenerTurnoAbiertoPos().then((t) => {
-      if (t) setTurno(t);
+      if (t) {
+        setTurno(t);
+        setTurnoSincronizado(true);
+      }
     }).catch(() => {});
   }, []);
 
@@ -193,7 +224,11 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         turnoAbiertoExistente: turno
       });
       setTurno(nuevo);
-      void insertarTurnoCajaPos(nuevo).then(registrarFalloSync);
+      setTurnoSincronizado(false);
+      void insertarTurnoCajaPos(nuevo).then((res) => {
+        if (res.success) setTurnoSincronizado(true);
+        registrarFalloSync(res);
+      });
       mostrarExito(`Turno abierto con fondo inicial de ${formatMXN(nuevo.fondoInicial)}.`);
     } catch (err) {
       mostrarError(err instanceof Error ? err.message : 'No se pudo abrir el turno.');
@@ -216,15 +251,54 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
     // Cargo automático de consulta al abrir la cuenta (nada se atiende
     // sin cargo registrado). Precio del concepto "Consulta general" si
     // existe en el catálogo; si no, 0.00 y el admin pone el precio (P5).
-    const precioConsulta =
-      conceptos.find((c) => c.nombre.toLowerCase().includes('consulta'))?.precio ?? 0;
+    const conceptoConsulta = conceptos.find((c) =>
+      c.nombre.toLowerCase().includes('consulta')
+    );
+    const precioConsulta = conceptoConsulta?.precio ?? 0;
     const { cuenta } = agregarCargoACuenta(base, {
-      ...cargoAutomaticoConsulta({ precioConsulta, creadoPor: usuarioActual })
+      ...cargoAutomaticoConsulta({ precioConsulta, creadoPor: usuarioActual }),
+      conceptoId: conceptoConsulta?.conceptoId
     });
     setCuentas((prev) => [cuenta, ...prev]);
     setCuentaSeleccionadaId(cuenta.id);
-    void insertarCuentaPos(cuenta).then(registrarFalloSync);
-    void insertarCargoPos(cuenta.cargos[0]).then(registrarFalloSync);
+    const sincronizacion = (async (): Promise<boolean> => {
+      const resCuenta = await insertarCuentaPos(cuenta);
+      registrarFalloSync(resCuenta);
+      if (!resCuenta.success) return false;
+      cuentasSincronizadasRef.current.add(cuenta.id);
+      // El folio definitivo lo genera la base; se refleja en pantalla.
+      if (resCuenta.folio && resCuenta.folio !== cuenta.folio) {
+        setCuentas((prev) =>
+          prev.map((c) => (c.id === cuenta.id ? { ...c, folio: resCuenta.folio as string } : c))
+        );
+      }
+      registrarFalloSync(await insertarCargoPos(cuenta.cargos[0]));
+      return true;
+    })();
+    sincronizacionCuentaRef.current.set(cuenta.id, sincronizacion);
+    void sincronizacion;
+  };
+
+  // Escribe en Supabase solo si la cuenta quedó sincronizada (espera
+  // si su insert sigue en curso); en modo local deja el aviso y no
+  // intenta la escritura.
+  const sincronizarSiCuentaEnBase = (
+    cuentaId: string,
+    escribir: () => Promise<{ success: boolean; error?: string }>
+  ) => {
+    void (async () => {
+      const pendiente = sincronizacionCuentaRef.current.get(cuentaId);
+      const enBase =
+        cuentasSincronizadasRef.current.has(cuentaId) ||
+        (pendiente ? await pendiente : false);
+      if (!enBase) {
+        setAvisoSync(
+          'Modo local: la cuenta no quedó en Supabase, así que este movimiento tampoco se escribió en la base de datos.'
+        );
+        return;
+      }
+      registrarFalloSync(await escribir());
+    })();
   };
 
   const actualizarCuenta = (actualizada: PosCuenta) => {
@@ -243,7 +317,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         creadoPor: usuarioActual
       });
       actualizarCuenta(cuenta);
-      void insertarCargoPos(cargo).then(registrarFalloSync);
+      sincronizarSiCuentaEnBase(cuenta.id, () => insertarCargoPos(cargo));
       setCargoDescripcion('');
       setCargoPrecio('0');
       setConceptoElegidoId('');
@@ -260,11 +334,13 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         monto: Number(pagoMonto) || 0,
         ultimos4: pagoUltimos4 || undefined,
         referencia: pagoReferencia || undefined,
-        turnoCajaId: turno?.id,
+        // turno_caja_id es FK: si el turno quedó en modo local no se
+        // manda su id (la fila no existe en la base).
+        turnoCajaId: turnoSincronizado ? turno?.id : undefined,
         creadoPor: usuarioActual
       });
       actualizarCuenta(cuenta);
-      void insertarPagoPos(pago).then(registrarFalloSync);
+      sincronizarSiCuentaEnBase(cuenta.id, () => insertarPagoPos(pago));
       setPagoMonto('');
       setPagoUltimos4('');
       setPagoReferencia('');
@@ -286,7 +362,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         aplicadoPor: usuarioActual
       });
       actualizarCuenta(cuenta);
-      void insertarDescuentoPos(descuento).then(registrarFalloSync);
+      sincronizarSiCuentaEnBase(cuenta.id, () => insertarDescuentoPos(descuento));
       setDescMonto('');
       setDescMotivo('');
     } catch (err) {
@@ -314,7 +390,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
       typeof navigator !== 'undefined' ? navigator.userAgent : undefined
     );
     actualizarCuenta(cuenta);
-    void insertarRegistroBorradoPos(registro).then(registrarFalloSync);
+    sincronizarSiCuentaEnBase(cuenta.id, () => insertarRegistroBorradoPos(registro));
     // El modal muestra el mensaje neutro ("Registro cerrado").
   };
 
@@ -335,8 +411,15 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         pagos: pagosDelTurno,
         cerradoPor: usuarioActual
       });
-      void insertarCorteCajaPos(corte).then(registrarFalloSync);
-      void cerrarTurnoCajaPos(turno.id).then(registrarFalloSync);
+      if (turnoSincronizado) {
+        void insertarCorteCajaPos(corte).then(registrarFalloSync);
+        void cerrarTurnoCajaPos(turno.id).then(registrarFalloSync);
+      } else {
+        setAvisoSync(
+          'Modo local: el turno no quedó en Supabase, así que el corte tampoco se escribió en la base de datos.'
+        );
+      }
+      setTurnoSincronizado(false);
       setTurno(cerrado);
       setCorteRevelado(false);
       setCorteContado('');
@@ -369,7 +452,13 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         confirmadoPor: retiroConfirmadoPor.trim(),
         confirmadoEn: new Date().toISOString()
       };
-      void insertarRetiroPos(retiro).then(registrarFalloSync);
+      if (turnoSincronizado) {
+        void insertarRetiroPos(retiro).then(registrarFalloSync);
+      } else {
+        setAvisoSync(
+          'Modo local: el turno no quedó en Supabase, así que el retiro tampoco se escribió en la base de datos.'
+        );
+      }
       setRetiroMonto('');
       setRetiroMotivo('');
       setRetiroConfirmadoPor('');
@@ -404,7 +493,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
             Cobros — Caja y turnos
           </h1>
           <p className="font-body-md text-xs text-slate-600 font-normal mt-0.5">
-            Una sola caja física · Turno actual: {turno ? `${turno.nombreTurno} (abierto por ${turno.usuario})` : 'sin turno abierto'} · Usuario: {usuarioActual} ({rolActual})
+            Una sola caja física · Turno actual: {turno ? `${turno.nombreTurno} (abierto por ${turno.usuario})` : 'sin turno abierto'} · Usuario: {nombreUsuario} ({rolActual})
           </p>
         </div>
       </div>

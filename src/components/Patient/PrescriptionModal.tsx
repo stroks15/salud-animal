@@ -40,9 +40,16 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
 
   const dateFormatted = dateStr ? formatDate(dateStr) : formatDate(new Date());
 
-  // Prepare WhatsApp message link
+  // Enlace de WhatsApp: la clínica es de México, así que a un número
+  // local de 10 dígitos se le antepone 52 (antes se anteponía 549, de
+  // Argentina, y el enlace apuntaba a otro país). Un número que ya trae
+  // 521 + 10 dígitos se normaliza a 52 + 10 dígitos.
   const rawPhone = (patient.ownerPhone || '').replace(/\D/g, '');
-  const cleanPhone = rawPhone.length === 10 ? `549${rawPhone}` : rawPhone;
+  const cleanPhone = rawPhone.length === 10
+    ? `52${rawPhone}`
+    : rawPhone.length === 13 && rawPhone.startsWith('521')
+      ? `52${rawPhone.slice(3)}`
+      : rawPhone;
   
   const whatsappMessage = `*Receta médica veterinaria — Clínica Veterinaria Salud Animal*\n\n` +
     `*Paciente:* ${patient.name} (${patient.species} - ${patient.breed})\n` +

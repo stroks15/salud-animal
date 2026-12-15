@@ -38,10 +38,10 @@ interface NewPatientModalProps {
 export const NewPatientModal: React.FC<NewPatientModalProps> = ({
   onClose,
   existingTutores = [
-    { ownerName: 'Carlos Mendoza', ownerPhone: '+5491144556677' },
-    { ownerName: 'Ana Gómez', ownerPhone: '+5491155667788' },
-    { ownerName: 'Lucía Fernández', ownerPhone: '+5491166778899' },
-    { ownerName: 'Roberto Gómez', ownerPhone: '+5491177889900' }
+    { ownerName: 'Carlos Mendoza', ownerPhone: '+52 55 4455 6677' },
+    { ownerName: 'Ana Gómez', ownerPhone: '+52 55 5566 7788' },
+    { ownerName: 'Lucía Fernández', ownerPhone: '+52 55 6677 8899' },
+    { ownerName: 'Roberto Gómez', ownerPhone: '+52 55 7788 9900' }
   ],
   onAddPatient
 }) => {

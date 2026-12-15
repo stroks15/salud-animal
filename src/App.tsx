@@ -246,6 +246,97 @@ export const App: React.FC = () => {
     };
   }, []);
   const [receipts, setReceipts] = useState<BillReceipt[]>(initialReceipts);
+  const [pendingBillingItems, setPendingBillingItems] = useState<BillItem[] | undefined>(undefined);
+
+  // Adopción del uuid que genera la base al insertar (SyncResult.id):
+  // el registro recién creado nace con un id local ('patient-...',
+  // 'app-...', 'bill-...') y, si la sesión lo conserva, editarlo o
+  // borrarlo antes de recargar cae en modo local y nunca llega a la
+  // base. Al recibir éxito con id, se reemplaza el id local por el uuid
+  // en la colección dueña y en toda referencia de la sesión que apunte a
+  // él (paciente→tutor ownerId, dosis→paciente/vacuna, cita→paciente,
+  // consulta→próxima cita, pago→factura, recibo→paciente y renglones,
+  // etc.). Sin id devuelto (modo local o error) no se toca nada.
+  const adoptarUuidEnSesion = (idLocal: string, uuid?: string) => {
+    if (!uuid || uuid === idLocal) return;
+    const remap = (valor: string) => (valor === idLocal ? uuid : valor);
+    const remapOpcional = (valor?: string) => (valor === idLocal ? uuid : valor);
+
+    setPatients(prev => prev.map(p =>
+      p.id === idLocal || p.ownerId === idLocal
+        ? { ...p, id: remap(p.id), ownerId: remap(p.ownerId) }
+        : p
+    ));
+    setSelectedPatient(prev =>
+      prev && (prev.id === idLocal || prev.ownerId === idLocal)
+        ? { ...prev, id: remap(prev.id), ownerId: remap(prev.ownerId) }
+        : prev
+    );
+    setSchedulePrefill(prev =>
+      prev.patientId === idLocal ? { ...prev, patientId: uuid } : prev
+    );
+    setClinicalNotes(prev => prev.map(n =>
+      n.id === idLocal || n.patientId === idLocal || n.proximaCitaId === idLocal
+        ? { ...n, id: remap(n.id), patientId: remap(n.patientId), proximaCitaId: remapOpcional(n.proximaCitaId) }
+        : n
+    ));
+    setVaccineCatalog(prev => prev.map(v => (v.id === idLocal ? { ...v, id: uuid } : v)));
+    setVaccineDoses(prev => prev.map(d =>
+      d.id === idLocal || d.patientId === idLocal || d.vaccineId === idLocal
+        ? { ...d, id: remap(d.id), patientId: remap(d.patientId), vaccineId: remap(d.vaccineId) }
+        : d
+    ));
+    setMedicalAppointments(prev => prev.map(a =>
+      a.id === idLocal || a.patientId === idLocal
+        ? { ...a, id: remap(a.id), patientId: remap(a.patientId) }
+        : a
+    ));
+    setGroomingAppointments(prev => prev.map(g =>
+      g.id === idLocal || g.patientId === idLocal || g.serviceId === idLocal
+        ? { ...g, id: remap(g.id), patientId: remap(g.patientId), serviceId: remap(g.serviceId) }
+        : g
+    ));
+    setProducts(prev => prev.map(p => (p.id === idLocal ? { ...p, id: uuid } : p)));
+    setServicesCatalog(prev => prev.map(s => (s.id === idLocal ? { ...s, id: uuid } : s)));
+    setSupplierBills(prev => prev.map(b =>
+      b.id === idLocal || b.items?.some(item => item.productId === idLocal)
+        ? {
+            ...b,
+            id: remap(b.id),
+            items: b.items?.map(item =>
+              item.productId === idLocal ? { ...item, productId: uuid } : item
+            )
+          }
+        : b
+    ));
+    setSupplierQuotes(prev => prev.map(q => (q.id === idLocal ? { ...q, id: uuid } : q)));
+    setExpenses(prev => prev.map(e => (e.id === idLocal ? { ...e, id: uuid } : e)));
+    setPayments(prev => prev.map(p =>
+      p.id === idLocal || p.billId === idLocal
+        ? { ...p, id: remap(p.id), billId: remap(p.billId) }
+        : p
+    ));
+    setReceipts(prev => prev.map(r =>
+      r.id === idLocal || r.patientId === idLocal ||
+      r.items.some(item => item.referenceId === idLocal || item.appointmentId === idLocal)
+        ? {
+            ...r,
+            id: remap(r.id),
+            patientId: remapOpcional(r.patientId),
+            items: r.items.map(item =>
+              item.referenceId === idLocal || item.appointmentId === idLocal
+                ? { ...item, referenceId: remapOpcional(item.referenceId), appointmentId: remapOpcional(item.appointmentId) }
+                : item
+            )
+          }
+        : r
+    ));
+    setPendingBillingItems(prev => prev?.map(item =>
+      item.referenceId === idLocal || item.appointmentId === idLocal
+        ? { ...item, referenceId: remapOpcional(item.referenceId), appointmentId: remapOpcional(item.appointmentId) }
+        : item
+    ));
+  };
 
   const handleLoginSuccess = useCallback((session: UserSession) => {
     saveUserSession(session);
@@ -458,7 +549,9 @@ export const App: React.FC = () => {
       prescription: data.prescription
     };
     setClinicalNotes([newNote, ...clinicalNotes]);
-    insertClinicalNoteToSupabase(newNote);
+    insertClinicalNoteToSupabase(newNote).then(res => {
+      if (res.success) adoptarUuidEnSesion(newNote.id, res.id);
+    });
   };
 
   const handleSaveFullConsultation = (data: {
@@ -482,7 +575,9 @@ export const App: React.FC = () => {
       attachmentUrls: data.attachmentUrls
     };
     setClinicalNotes([newNote, ...clinicalNotes]);
-    insertClinicalNoteToSupabase(newNote);
+    insertClinicalNoteToSupabase(newNote).then(res => {
+      if (res.success) adoptarUuidEnSesion(newNote.id, res.id);
+    });
 
     const pat = patients.find(p => p.id === data.patientId);
     if (pat) {
@@ -509,7 +604,9 @@ export const App: React.FC = () => {
       frequencyDays
     };
     setVaccineCatalog(prev => [...prev, newItem]);
-    insertVaccineCatalogItemToSupabase(newItem);
+    insertVaccineCatalogItemToSupabase(newItem).then(res => {
+      if (res.success) adoptarUuidEnSesion(newItem.id, res.id);
+    });
   };
 
   const handleUpdateVaccineInCatalog = (id: string, name: string, frequencyDays: number) => {
@@ -544,7 +641,9 @@ export const App: React.FC = () => {
     );
 
     setVaccineDoses(prev => [newDosis, ...prev]);
-    insertVaccineDosisToSupabase(newDosis);
+    insertVaccineDosisToSupabase(newDosis).then(res => {
+      if (res.success) adoptarUuidEnSesion(newDosis.id, res.id);
+    });
 
     // Sync patient's requiredVaccines status to 'aplicada'
     setPatients(prevPatients => {
@@ -625,7 +724,9 @@ export const App: React.FC = () => {
       ...(whatsappPhone ? { whatsappPhone } : {}),
     };
     setMedicalAppointments([...medicalAppointments, newApp]);
-    insertMedicalAppointmentToSupabase(newApp);
+    insertMedicalAppointmentToSupabase(newApp).then(res => {
+      if (res.success) adoptarUuidEnSesion(newApp.id, res.id);
+    });
   };
 
   const handleUpdateMedicalAppointment = (id: string, updates: Partial<MedicalAppointment>) => {
@@ -754,7 +855,9 @@ export const App: React.FC = () => {
       id: 'groom-' + Date.now()
     };
     setGroomingAppointments([...groomingAppointments, newApp]);
-    insertGroomingAppointmentToSupabase(newApp);
+    insertGroomingAppointmentToSupabase(newApp).then(res => {
+      if (res.success) adoptarUuidEnSesion(newApp.id, res.id);
+    });
   };
 
   const handleUpdateGroomingAppointment = (id: string, updates: Partial<GroomingAppointment>) => {
@@ -772,7 +875,9 @@ export const App: React.FC = () => {
     if (!product) return;
     const { updatedProduct } = recordStockEntry(product, quantity, provider);
     setProducts(products.map(p => p.id === productId ? updatedProduct : p));
-    upsertProductToSupabase(updatedProduct);
+    upsertProductToSupabase(updatedProduct).then(res => {
+      if (res.success) adoptarUuidEnSesion(productId, res.id);
+    });
   };
 
   const handleAddProduct = async (newProduct: Omit<Product, 'id'>) => {
@@ -782,7 +887,11 @@ export const App: React.FC = () => {
     };
     const res = await insertProductToSupabase(product);
     if (res.success) {
-      setProducts(prev => [...prev, product]);
+      // Se adopta el uuid antes de entrar al estado; el ayudante además
+      // re-apunta cualquier referencia de la sesión al id local.
+      adoptarUuidEnSesion(product.id, res.id);
+      const productoGuardado = res.id ? { ...product, id: res.id } : product;
+      setProducts(prev => [...prev, productoGuardado]);
       setNotifModal({
         isOpen: true,
         title: '¡Producto Creado!',
@@ -801,7 +910,9 @@ export const App: React.FC = () => {
 
   const handleUpdateProduct = (id: string, prodData: Partial<Product>) => {
     setProducts(prev => prev.map(p => p.id === id ? { ...p, ...prodData } : p));
-    updateProductInSupabase(id, prodData);
+    updateProductInSupabase(id, prodData).then(res => {
+      if (res.success) adoptarUuidEnSesion(id, res.id);
+    });
   };
 
   const handleDeleteProduct = (id: string) => {
@@ -818,7 +929,9 @@ export const App: React.FC = () => {
     };
     const res = await insertServiceCatalogItemToSupabase(newItem);
     if (res.success) {
-      setServicesCatalog(prev => [...prev, newItem]);
+      adoptarUuidEnSesion(newItem.id, res.id);
+      const servicioGuardado = res.id ? { ...newItem, id: res.id } : newItem;
+      setServicesCatalog(prev => [...prev, servicioGuardado]);
       setNotifModal({
         isOpen: true,
         title: '¡Servicio Creado!',
@@ -857,13 +970,17 @@ export const App: React.FC = () => {
     if (!product) return;
     const { updatedProduct } = recordStockAdjustment(product, newStock, reason);
     setProducts(products.map(p => p.id === productId ? updatedProduct : p));
-    upsertProductToSupabase(updatedProduct);
+    upsertProductToSupabase(updatedProduct).then(res => {
+      if (res.success) adoptarUuidEnSesion(productId, res.id);
+    });
   };
 
   const handleBulkUpdateProducts = (updatedProducts: Product[]) => {
     setProducts(updatedProducts);
     updatedProducts.forEach(p => {
-      upsertProductToSupabase(p);
+      upsertProductToSupabase(p).then(res => {
+        if (res.success) adoptarUuidEnSesion(p.id, res.id);
+      });
     });
   };
 
@@ -881,8 +998,18 @@ export const App: React.FC = () => {
     const newPat = createNewPatientRecord(patientData);
     const res = await insertPatientToSupabase(newPat);
     if (res.success) {
-      setPatients(prev => [newPat, ...prev]);
-      setSelectedPatient(newPat);
+      // Adopción del uuid del paciente y del tutor (res.ownerId): sin
+      // esto, editar al paciente o a su tutor antes de recargar caería
+      // en modo local. Sin id devuelto se conserva el id local.
+      adoptarUuidEnSesion(newPat.id, res.id);
+      adoptarUuidEnSesion(newPat.ownerId, res.ownerId);
+      const pacienteGuardado: Patient = {
+        ...newPat,
+        id: res.id || newPat.id,
+        ownerId: res.ownerId || newPat.ownerId
+      };
+      setPatients(prev => [pacienteGuardado, ...prev]);
+      setSelectedPatient(pacienteGuardado);
       setActiveModuleState('pacientes');
       setActiveSubmodule('ficha-pacientes');
       setNotifModal({
@@ -906,7 +1033,9 @@ export const App: React.FC = () => {
     setProducts(prevProducts => {
       const nextProducts = processStockReceiptFromBill(bill, prevProducts);
       nextProducts.forEach(p => {
-        upsertProductToSupabase(p);
+        upsertProductToSupabase(p).then(res => {
+          if (res.success) adoptarUuidEnSesion(p.id, res.id);
+        });
       });
       return nextProducts;
     });
@@ -919,6 +1048,9 @@ export const App: React.FC = () => {
     syncProductsAfterBill(bill);
 
     const res = await insertSupplierBillToSupabase(bill);
+    // Al adoptar el uuid, los pagos de la sesión que apuntaban al id
+    // local de la factura quedan re-apuntados (pago→factura).
+    if (res.success) adoptarUuidEnSesion(bill.id, res.id);
     setNotifModal({
       isOpen: true,
       title: res.success ? '¡Factura Guardada!' : 'Aviso de Almacenamiento',
@@ -970,7 +1102,9 @@ export const App: React.FC = () => {
   const handleAddSupplierQuote = (quoteData: Omit<SupplierQuote, 'id'>) => {
     const quote = createSupplierQuoteRecord(quoteData);
     setSupplierQuotes([quote, ...supplierQuotes]);
-    insertSupplierQuoteToSupabase(quote);
+    insertSupplierQuoteToSupabase(quote).then(res => {
+      if (res.success) adoptarUuidEnSesion(quote.id, res.id);
+    });
   };
 
   const handleUpdateMonthlyBudget = (monthKey: string, budgetAmount: number) => {
@@ -984,6 +1118,7 @@ export const App: React.FC = () => {
     const newExp = createExpenseRecord(expenseData);
     setExpenses([newExp, ...expenses]);
     const res = await insertExpenseToSupabase(newExp);
+    if (res.success) adoptarUuidEnSesion(newExp.id, res.id);
     setNotifModal({
       isOpen: true,
       title: res.success ? '¡Gasto Registrado!' : 'Aviso de Almacenamiento',
@@ -998,8 +1133,6 @@ export const App: React.FC = () => {
     setExpenses(prev => prev.map(e => e.id === id ? { ...updatedData, id } : e));
     await updateExpenseInSupabase(id, updatedData);
   };
-
-  const [pendingBillingItems, setPendingBillingItems] = useState<BillItem[] | undefined>(undefined);
 
   const handleNavigateToBillingFromAppointment = useCallback((
     patientId: string, 
@@ -1046,7 +1179,9 @@ export const App: React.FC = () => {
       note: target.note
     });
     setExpenses([duplicated, ...expenses]);
-    insertExpenseToSupabase(duplicated);
+    insertExpenseToSupabase(duplicated).then(res => {
+      if (res.success) adoptarUuidEnSesion(duplicated.id, res.id);
+    });
   };
 
   const handleAddPayment = (paymentData: Omit<SupplierPayment, 'id'>) => {
@@ -1071,7 +1206,9 @@ export const App: React.FC = () => {
 
       return updatedPayments;
     });
-    insertSupplierPaymentToSupabase(payment);
+    insertSupplierPaymentToSupabase(payment).then(res => {
+      if (res.success) adoptarUuidEnSesion(payment.id, res.id);
+    });
     setNotifModal({
       isOpen: true,
       title: '¡Pago Registrado!',
@@ -1112,7 +1249,12 @@ export const App: React.FC = () => {
     });
     setReceipts(prev => [result.receipt, ...prev]);
     setProducts(result.updatedProducts);
-    insertReceiptToSupabase(result.receipt);
+    insertReceiptToSupabase(result.receipt).then(res => {
+      // insertReceiptToSupabase devuelve el uuid del encabezado incluso
+      // si falló el detalle (success false con id): la fila ya existe en
+      // la base, así que se adopta igual para no quedar en modo local.
+      if (res.id) adoptarUuidEnSesion(result.receipt.id, res.id);
+    });
 
     // Marcar solo los turnos correspondientes cobrados en la agenda y persistir en Supabase DB
     const { medicalIdsToComplete, groomingIdsToComplete } = determineAppointmentsToComplete(
@@ -1346,6 +1488,7 @@ export const App: React.FC = () => {
                   <TutoresView
                     patients={patients}
                     onUpdatePatients={handleUpdatePatients}
+                    onAdoptUuid={adoptarUuidEnSesion}
                     receipts={receipts}
                     medicalAppointments={medicalAppointments}
                     groomingAppointments={groomingAppointments}

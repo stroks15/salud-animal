@@ -7,13 +7,24 @@
 // base no está configurada o la migración 0005 no está aplicada (aviso
 // visible en CajaView). Nada de esto toca las tablas salud_animal_*
 // existentes, salvo actualizarConsultaClinicaReciente, que escribe los
-// campos nuevos (sintomas, recomendaciones, proxima_cita_id) de la
-// migración 0005 sobre la consulta recién guardada.
+// campos nuevos (sintomas, recomendaciones, proxima_cita_id y los tres
+// veterinario_*) de la migración 0005 sobre la consulta recién guardada.
+//
+// ESQUEMA REAL de nextli (volcado 2026-12-09): las tablas
+// salud_animal_* preexistentes tienen PK uuid y columnas en español
+// (paciente_id, fecha, nombre, precio...). Las tablas POS nuevas tienen
+// PK varchar(50) con ids generados aquí ('pos-cuenta-...'), pero toda
+// FK hacia una tabla preexistente (patient_id, consulta_id, recibo_id,
+// servicio_id, producto_id, proxima_cita_id) es uuid: el frontend debe
+// enviar el uuid real de la fila, nunca un id local tipo 'patient-...'
+// o 'app-...'. Por eso cada escritura valida los uuid y, si el id es
+// local, no intenta escribir: queda el modo local con su aviso.
 //
 // RLS: mientras la app entre con la anon key sin sesión de Supabase Auth,
-// las políticas de la migración 0005 rechazan las escrituras y estas
-// funciones devuelven success:false (modo local). Con sesión de Supabase
-// Auth (PR #3), las escrituras pasan por las políticas y las RPC.
+// las políticas de la migración 0005 rechazan las escrituras POS. Para
+// no intentarlas siquiera, estas funciones exigen sesión de Supabase
+// Auth y devuelven success:false (modo local) si no la hay. Con sesión
+// (PR #3), las escrituras pasan por las políticas y las RPC.
 // ============================================================================
 
 import { supabase, isSupabaseConfigured } from '../supabaseClient';
@@ -35,6 +46,8 @@ export interface PosSyncResult {
   success: boolean;
   error?: string;
   id?: string;
+  /** Folio definitivo generado por la base (secuencia), si se leyó. */
+  folio?: string;
 }
 
 function noConfigurado(): PosSyncResult {
@@ -44,11 +57,57 @@ function noConfigurado(): PosSyncResult {
   };
 }
 
+function modoLocal(motivo: string): PosSyncResult {
+  return { success: false, error: `Modo local: ${motivo}` };
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** ¿Es un uuid real de una fila de nextli (y no un id local)? */
+export function esUuidValido(valor: string | undefined | null): boolean {
+  return typeof valor === 'string' && UUID_RE.test(valor.trim());
+}
+
+/** uuid real o null: nunca se envía un id local a una FK uuid. */
+function uuidONull(valor: string | undefined | null): string | null {
+  return esUuidValido(valor) ? String(valor).trim() : null;
+}
+
+/**
+ * Usuario de la sesión de Supabase Auth, o null si la app trabaja en
+ * modo local (login demo/local sin sesión Auth). Sin sesión no se
+ * intenta ninguna escritura POS: la RLS de la migración 0005 la
+ * rechazaría y la UI ya muestra el aviso de modo local.
+ */
+async function usuarioConSesion(): Promise<{
+  email?: string;
+  userMetadata: Record<string, unknown>;
+  appMetadata: Record<string, unknown>;
+} | null> {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const user = data?.session?.user;
+    if (!user) return null;
+    return {
+      email: user.email || undefined,
+      userMetadata: (user.user_metadata || {}) as Record<string, unknown>,
+      appMetadata: (user.app_metadata || {}) as Record<string, unknown>
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function insertar(
   tabla: string,
   fila: Record<string, unknown>
 ): Promise<PosSyncResult> {
   if (!isSupabaseConfigured) return noConfigurado();
+  if (!(await usuarioConSesion())) {
+    return modoLocal('sin sesión de Supabase Auth no se escribe en la base de datos.');
+  }
   try {
     const { error } = await supabase.from(tabla).insert(fila);
     if (error) return { success: false, error: error.message };
@@ -63,7 +122,7 @@ async function insertar(
 // ---------------------------------------------------------------------------
 
 export async function obtenerConceptosPos(): Promise<PosConcepto[]> {
-  if (!isSupabaseConfigured) return [];
+  if (!isSupabaseConfigured || !(await usuarioConSesion())) return [];
   try {
     const { data, error } = await supabase
       .from('salud_animal_pos_conceptos')
@@ -88,7 +147,7 @@ export async function obtenerConceptosPos(): Promise<PosConcepto[]> {
 }
 
 export async function obtenerMedicamentosPos(): Promise<PosMedicamento[]> {
-  if (!isSupabaseConfigured) return [];
+  if (!isSupabaseConfigured || !(await usuarioConSesion())) return [];
   try {
     const { data, error } = await supabase
       .from('salud_animal_pos_medicamentos')
@@ -114,7 +173,7 @@ export async function obtenerMedicamentosPos(): Promise<PosMedicamento[]> {
 }
 
 export async function obtenerPerfilesTrabajadorPos(): Promise<PosPerfilTrabajador[]> {
-  if (!isSupabaseConfigured) return [];
+  if (!isSupabaseConfigured || !(await usuarioConSesion())) return [];
   try {
     const { data, error } = await supabase
       .from('salud_animal_pos_perfiles_trabajador')
@@ -139,23 +198,68 @@ export async function obtenerPerfilesTrabajadorPos(): Promise<PosPerfilTrabajado
 // ---------------------------------------------------------------------------
 
 export async function insertarCuentaPos(cuenta: PosCuenta): Promise<PosSyncResult> {
-  return insertar('salud_animal_pos_cuentas', {
-    id: cuenta.id,
-    folio: cuenta.folio,
-    patient_id: cuenta.patientId || null,
-    consulta_id: cuenta.consultaId || null,
-    trabajador: cuenta.trabajador,
-    estado: cuenta.estado,
-    total_esperado: cuenta.totalEsperado,
-    total_cobrado: cuenta.totalCobrado
-  });
+  if (!isSupabaseConfigured) return noConfigurado();
+  // patient_id/consulta_id/recibo_id son FK uuid a tablas reales: si el
+  // paciente es local (modo demo, id tipo 'patient-...') la cuenta se
+  // queda en modo local y no se intenta escribir con ese id.
+  if (cuenta.patientId && !esUuidValido(cuenta.patientId)) {
+    return modoLocal('el paciente no tiene uuid de Supabase; la cuenta quedó solo en esta sesión.');
+  }
+  if (!(await usuarioConSesion())) {
+    return modoLocal('sin sesión de Supabase Auth no se escribe en la base de datos.');
+  }
+  try {
+    // El folio NO se envía: lo genera la secuencia de la base
+    // (salud_animal_pos_generar_folio_cuenta). El folio local de la UI
+    // es provisional y puede repetirse entre sesiones; enviarlo
+    // chocaría con el UNIQUE de pos_cuentas.folio.
+    const { data, error } = await supabase
+      .from('salud_animal_pos_cuentas')
+      .insert({
+        id: cuenta.id,
+        patient_id: uuidONull(cuenta.patientId),
+        consulta_id: uuidONull(cuenta.consultaId),
+        recibo_id: uuidONull(cuenta.reciboId),
+        trabajador: cuenta.trabajador,
+        estado: cuenta.estado,
+        total_esperado: cuenta.totalEsperado,
+        total_cobrado: cuenta.totalCobrado
+      })
+      .select('id, folio')
+      .single();
+    if (error) return { success: false, error: error.message };
+    return {
+      success: true,
+      id: String((data as Record<string, unknown>)?.id || cuenta.id),
+      folio: (data as Record<string, unknown>)?.folio
+        ? String((data as Record<string, unknown>).folio)
+        : undefined
+    };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Error desconocido' };
+  }
+}
+
+/**
+ * concepto_id es FK varchar(50) a salud_animal_pos_conceptos. La semilla
+ * de la migración 0005 crea los conceptos como 'pos-concepto-<uuid del
+ * servicio/producto>' (49 caracteres), así que un uuid crudo de
+ * servicio/producto se traduce a ese id; un id local ('srv-1',
+ * 'prod-...') no existe en la base y se guarda como null (el cargo
+ * conserva descripción y precio).
+ */
+function normalizarConceptoId(conceptoId: string | undefined): string | null {
+  if (!conceptoId) return null;
+  if (conceptoId.startsWith('pos-concepto-')) return conceptoId;
+  if (esUuidValido(conceptoId)) return `pos-concepto-${conceptoId.trim()}`;
+  return null;
 }
 
 export async function insertarCargoPos(cargo: PosCargo): Promise<PosSyncResult> {
   return insertar('salud_animal_pos_cargos_cuenta', {
     id: cargo.id,
     cuenta_id: cargo.cuentaId,
-    concepto_id: cargo.conceptoId || null,
+    concepto_id: normalizarConceptoId(cargo.conceptoId),
     descripcion: cargo.descripcion,
     cantidad: cargo.cantidad,
     precio_unitario: cargo.precioUnitario,
@@ -190,7 +294,7 @@ export async function insertarDescuentoPos(descuento: PosDescuento): Promise<Pos
 }
 
 export async function obtenerCuentasPos(): Promise<PosCuenta[]> {
-  if (!isSupabaseConfigured) return [];
+  if (!isSupabaseConfigured || !(await usuarioConSesion())) return [];
   try {
     const { data, error } = await supabase
       .from('salud_animal_vw_pos_cuentas')
@@ -237,7 +341,7 @@ export async function insertarTurnoCajaPos(turno: PosTurnoCaja): Promise<PosSync
 }
 
 export async function obtenerTurnoAbiertoPos(): Promise<PosTurnoCaja | null> {
-  if (!isSupabaseConfigured) return null;
+  if (!isSupabaseConfigured || !(await usuarioConSesion())) return null;
   try {
     const { data, error } = await supabase
       .from('salud_animal_pos_turnos_caja')
@@ -275,6 +379,9 @@ export async function insertarCorteCajaPos(corte: PosCorteCaja): Promise<PosSync
 
 export async function cerrarTurnoCajaPos(turnoId: string): Promise<PosSyncResult> {
   if (!isSupabaseConfigured) return noConfigurado();
+  if (!(await usuarioConSesion())) {
+    return modoLocal('sin sesión de Supabase Auth no se escribe en la base de datos.');
+  }
   try {
     const { error } = await supabase
       .from('salud_animal_pos_turnos_caja')
@@ -318,7 +425,7 @@ export async function insertarRegistroBorradoPos(
 // ---------------------------------------------------------------------------
 
 export async function obtenerRegistrosBorradoPos(): Promise<PosRegistroBorrado[]> {
-  if (!isSupabaseConfigured) return [];
+  if (!isSupabaseConfigured || !(await usuarioConSesion())) return [];
   try {
     const { data, error } = await supabase
       .from('salud_animal_pos_registros_borrado')
@@ -350,7 +457,7 @@ export async function obtenerRegistrosBorradoPos(): Promise<PosRegistroBorrado[]
 }
 
 export async function obtenerCortesPos(): Promise<PosCorteCaja[]> {
-  if (!isSupabaseConfigured) return [];
+  if (!isSupabaseConfigured || !(await usuarioConSesion())) return [];
   try {
     const { data, error } = await supabase
       .from('salud_animal_pos_cortes_caja')
@@ -381,7 +488,82 @@ export async function obtenerCortesPos(): Promise<PosCorteCaja[]> {
 export interface CamposConsultaPos {
   sintomas?: string;
   recomendaciones?: string;
+  /** uuid real de la cita en salud_animal_turnos_clinica (no 'app-...'). */
   proximaCitaId?: string;
+  /** user_key del veterinario, si la UI lo conoce; si no, se resuelve
+   *  desde la sesión de Supabase Auth. */
+  veterinarioUserKey?: string;
+  /** Nombre capturado en la consulta; el perfil de trabajador manda si existe.
+   *  La cédula no se captura aquí: sale solo del perfil (o queda null). */
+  veterinarioNombre?: string;
+}
+
+/**
+ * Resuelve los tres campos veterinario_* de la migración 0005 §9.
+ * veterinario_user_key es FK text a
+ * salud_animal_pos_perfiles_trabajador.user_key (el usuario/correo del
+ * login React), así que solo se escribe si ese perfil EXISTE; si no
+ * existe, queda null y la receta cae al perfil de referencia.
+ * veterinario_nombre/veterinario_cedula son la foto fija al atender:
+ * salen del perfil si hay, y si el perfil no tiene cédula queda null
+ * (la receta usa entonces la cédula de referencia del PDF oficial).
+ */
+async function resolverVeterinarioConsulta(
+  campos: CamposConsultaPos,
+  sesion: NonNullable<Awaited<ReturnType<typeof usuarioConSesion>>>
+): Promise<{
+  veterinario_user_key: string | null;
+  veterinario_nombre: string | null;
+  veterinario_cedula: string | null;
+}> {
+  const candidatos = [
+    campos.veterinarioUserKey,
+    sesion.email,
+    typeof sesion.userMetadata.username === 'string'
+      ? sesion.userMetadata.username
+      : undefined,
+    typeof sesion.appMetadata.username === 'string'
+      ? sesion.appMetadata.username
+      : undefined
+  ].filter((c): c is string => Boolean(c && c.trim()));
+
+  let perfil: Record<string, unknown> | null = null;
+  if (candidatos.length > 0) {
+    try {
+      const { data } = await supabase
+        .from('salud_animal_pos_perfiles_trabajador')
+        .select('user_key, nombre_mostrar, cedula_profesional')
+        .in('user_key', candidatos)
+        .limit(1);
+      if (data && data.length > 0) {
+        perfil = data[0] as Record<string, unknown>;
+      }
+    } catch {
+      perfil = null;
+    }
+  }
+
+  const nombreSesion =
+    (typeof sesion.userMetadata.full_name === 'string' &&
+      sesion.userMetadata.full_name) ||
+    (typeof sesion.userMetadata.nombre === 'string' &&
+      sesion.userMetadata.nombre) ||
+    (typeof sesion.userMetadata.name === 'string' && sesion.userMetadata.name) ||
+    undefined;
+
+  return {
+    veterinario_user_key: perfil ? String(perfil.user_key) : null,
+    veterinario_nombre:
+      (perfil?.nombre_mostrar ? String(perfil.nombre_mostrar) : undefined) ||
+      campos.veterinarioNombre?.trim() ||
+      nombreSesion ||
+      null,
+    // La cédula sale SOLO del perfil: si el perfil no tiene cédula (o
+    // no hay perfil) queda null y la receta usa la de referencia.
+    veterinario_cedula: perfil?.cedula_profesional
+      ? String(perfil.cedula_profesional)
+      : null
+  };
 }
 
 /**
@@ -392,6 +574,12 @@ export interface CamposConsultaPos {
  * asíncrono y puede no haber llegado aún. El arreglo limpio (pasar los
  * campos por onSaveConsultation) está documentado en
  * docs/POS-ANTIFRAUDE-REACT.md como seguimiento.
+ *
+ * Columnas REALES de salud_animal_consultas_clinicas: paciente_id
+ * (uuid) y fecha (timestamptz); no existen patient_id ni date (esos
+ * nombres son del esquema del repo y de las vistas vw_*). En modo
+ * local (sin sesión Auth o paciente con id local) no se intenta
+ * escribir.
  */
 export async function actualizarConsultaClinicaReciente(
   patientId: string,
@@ -400,14 +588,24 @@ export async function actualizarConsultaClinicaReciente(
   esperaMs = 600
 ): Promise<PosSyncResult> {
   if (!isSupabaseConfigured) return noConfigurado();
+  if (!esUuidValido(patientId)) {
+    return modoLocal(
+      'el paciente no tiene uuid de Supabase; los campos de la consulta quedaron solo en esta sesión.'
+    );
+  }
+  const sesion = await usuarioConSesion();
+  if (!sesion) {
+    return modoLocal('sin sesión de Supabase Auth no se escribe en la base de datos.');
+  }
+  const veterinario = await resolverVeterinarioConsulta(campos, sesion);
   let ultimoError = '';
   for (let intento = 0; intento < intentos; intento++) {
     try {
       const { data, error } = await supabase
         .from('salud_animal_consultas_clinicas')
         .select('id')
-        .eq('patient_id', patientId)
-        .order('date', { ascending: false })
+        .eq('paciente_id', patientId.trim())
+        .order('fecha', { ascending: false })
         .limit(1);
       if (error) {
         ultimoError = error.message;
@@ -418,7 +616,11 @@ export async function actualizarConsultaClinicaReciente(
           .update({
             sintomas: campos.sintomas || null,
             recomendaciones: campos.recomendaciones || null,
-            proxima_cita_id: campos.proximaCitaId || null
+            // FK uuid a turnos_clinica: un id local ('app-...') va null.
+            proxima_cita_id: uuidONull(campos.proximaCitaId),
+            veterinario_user_key: veterinario.veterinario_user_key,
+            veterinario_nombre: veterinario.veterinario_nombre,
+            veterinario_cedula: veterinario.veterinario_cedula
           })
           .eq('id', noteId);
         if (updError) return { success: false, error: updError.message };

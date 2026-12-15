@@ -89,7 +89,7 @@ describe('patientService', () => {
 
     expect(newPat.id).toBeDefined();
     expect(newPat.name).toBe('Max');
-    expect(newPat.ownerPhone).toBe('+54 9 11 0000-0000');
+    expect(newPat.ownerPhone).toBe('+52 55 0000 0000');
   });
 
   it('formatAttachmentFileList should process File objects or names into clean attachment strings', () => {

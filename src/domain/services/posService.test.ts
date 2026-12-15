@@ -7,6 +7,7 @@
 // Para correrlas: npm test (vitest).
 // ============================================================================
 
+import { describe, it, expect } from 'vitest';
 import {
   abrirTurnoCaja,
   agregarCargoACuenta,
