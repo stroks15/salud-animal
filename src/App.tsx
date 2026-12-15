@@ -6,6 +6,7 @@ import { PatientProfileView } from './components/Patient/PatientProfileView';
 import { NewConsultationView } from './components/Patient/NewConsultationView';
 import { VaccinesView } from './components/Vaccines/VaccinesView';
 import { AgendaView } from './components/Agenda/AgendaView';
+import { InternalAlertsPanel } from './components/Alerts/InternalAlertsPanel';
 import { StockControlView } from './components/Inventory/StockControlView';
 import { StoreBillingView } from './components/Billing/StoreBillingView';
 import { SuppliersView } from './components/Suppliers/SuppliersView';
@@ -136,6 +137,10 @@ import {
   evaluatePatientVaccineSchedule,
 } from './domain/services/vaccineScheduleService';
 import { evolutionService } from './services/evolutionService';
+import {
+  countNewInternalAlerts,
+  subscribeToInternalAlerts,
+} from './domain/services/internalAlertsService';
 import { extractPhoneFromChat } from './utils/chatFormat';
 import { findClientForPhone } from './utils/phoneMatcher';
 
@@ -162,6 +167,12 @@ export const App: React.FC = () => {
 
   // Schedule appointment prefill state
   const [schedulePrefill, setSchedulePrefill] = useState<{ patientId?: string; reason?: string; autoOpen?: boolean }>({});
+
+  // Cita que se está atendiendo: al guardar la consulta se vincula
+  // (cita_id, migración 0006) y la cita pasa a completada.
+  const [pendingConsultationAppointment, setPendingConsultationAppointment] =
+    useState<MedicalAppointment | null>(null);
+  const [internalAlertsCount, setInternalAlertsCount] = useState(0);
 
   const handleScheduleAppointmentFromVaccines = useCallback((patientId: string, vaccineName?: string) => {
     setSchedulePrefill({
@@ -302,10 +313,15 @@ export const App: React.FC = () => {
       prev.patientId === idLocal ? { ...prev, patientId: uuid } : prev
     );
     setClinicalNotes(prev => prev.map(n =>
-      n.id === idLocal || n.patientId === idLocal || n.proximaCitaId === idLocal
-        ? { ...n, id: remap(n.id), patientId: remap(n.patientId), proximaCitaId: remapOpcional(n.proximaCitaId) }
+      n.id === idLocal || n.patientId === idLocal || n.proximaCitaId === idLocal || n.citaId === idLocal
+        ? { ...n, id: remap(n.id), patientId: remap(n.patientId), proximaCitaId: remapOpcional(n.proximaCitaId), citaId: remapOpcional(n.citaId) }
         : n
     ));
+    setPendingConsultationAppointment(prev =>
+      prev && (prev.id === idLocal || prev.patientId === idLocal)
+        ? { ...prev, id: remap(prev.id), patientId: remap(prev.patientId) }
+        : prev
+    );
     setVaccineCatalog(prev => prev.map(v => (v.id === idLocal ? { ...v, id: uuid } : v)));
     setVaccineDoses(prev => prev.map(d =>
       d.id === idLocal || d.patientId === idLocal || d.vaccineId === idLocal
@@ -441,6 +457,8 @@ export const App: React.FC = () => {
   }, []);
 
   const hasLoadedDataRef = useRef(false);
+  const patientsRef = useRef(patients);
+  patientsRef.current = patients;
 
   React.useEffect(() => {
     async function checkSessionAndLoadData() {
@@ -554,7 +572,7 @@ export const App: React.FC = () => {
         }
         const activePatientsList = (dbPatients && dbPatients.length > 0) ? dbPatients : patients;
 
-        if (dbMedApps && dbMedApps.length > 0) {
+        if (dbMedApps) {
           const enrichedMed = dbMedApps.map(m => {
             const match = activePatientsList.find(p => p.id === m.patientId);
             return match ? { ...m, patientName: match.name, species: match.species, breed: match.breed, ownerName: match.ownerName } : m;
@@ -583,6 +601,97 @@ export const App: React.FC = () => {
 
 
 
+  // Agenda única en vivo: portal/WhatsApp/veterinario escriben en
+  // salud_animal_turnos_clinica. Realtime avisa y se recarga la agenda;
+  // si Realtime no está disponible, polling de respaldo cada 30 s.
+  // También se mantiene el conteo de alertas internas pendientes.
+  useEffect(() => {
+    if (!userSession || !isSupabaseConfigured) return;
+    let cancelled = false;
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const reloadAppointments = async () => {
+      const dbMedApps = await fetchMedicalAppointmentsFromSupabase();
+      if (cancelled || !dbMedApps) return;
+      setMedicalAppointments(prev => {
+        // Conservar citas locales aún no adoptadas (id 'app-...') que la
+        // base todavía no devuelve, para no perderlas en un refresco.
+        const dbIds = new Set(dbMedApps.map(a => a.id));
+        const localesPendientes = prev.filter(
+          a => a.id.startsWith('app-') && !dbIds.has(a.id)
+        );
+        const enriched = dbMedApps.map(m => {
+          const match = patientsRef.current.find(pat => pat.id === m.patientId);
+          return match
+            ? { ...m, patientName: match.name, species: match.species, breed: match.breed, ownerName: match.ownerName }
+            : m;
+        });
+        return [...enriched, ...localesPendientes];
+      });
+    };
+    const scheduleReload = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => void reloadAppointments(), 400);
+    };
+    const refreshAlertsCount = async () => {
+      try {
+        const count = await countNewInternalAlerts();
+        if (!cancelled) setInternalAlertsCount(count);
+      } catch {
+        // Sin migración 0006 todavía: el panel muestra el aviso; aquí no
+        // se interrumpe el trabajo del personal.
+      }
+    };
+
+    void refreshAlertsCount();
+    const unsubscribeAlerts = subscribeToInternalAlerts(() => {
+      void refreshAlertsCount();
+      scheduleReload();
+    });
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let polling: ReturnType<typeof setInterval> | null = null;
+    const startPolling = () => {
+      if (!polling) {
+        polling = setInterval(() => {
+          void reloadAppointments();
+          void refreshAlertsCount();
+        }, 30000);
+      }
+    };
+    try {
+      channel = supabase
+        .channel('salud-animal-agenda-unica')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'salud_animal_turnos_clinica' },
+          scheduleReload
+        )
+        .subscribe(status => {
+          if (status === 'SUBSCRIBED') {
+            if (polling) {
+              clearInterval(polling);
+              polling = null;
+            }
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            startPolling();
+          }
+        });
+    } catch {
+      startPolling();
+    }
+    // Respaldo inicial mientras Realtime conecta.
+    startPolling();
+
+    return () => {
+      cancelled = true;
+      if (reloadTimer) clearTimeout(reloadTimer);
+      if (polling) clearInterval(polling);
+      unsubscribeAlerts();
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [userSession]);
+
   // Handlers
   const handleAddClinicalNote = (data: { notes: string; prescription?: string }) => {
     const newNote: ClinicalNote = {
@@ -602,27 +711,47 @@ export const App: React.FC = () => {
   const handleSaveFullConsultation = (data: {
     patientId: string;
     vetName: string;
+    vetLicenseNumber?: string;
     notes: string;
     prescription?: string;
     prescriptionUrl?: string;
     attachments?: string[];
     attachmentUrls?: string[];
+    sintomas?: string;
+    recomendaciones?: string;
+    proximaCitaId?: string;
+    citaId?: string;
   }) => {
+    const citaAtendidaId = data.citaId || pendingConsultationAppointment?.id;
     const newNote: ClinicalNote = {
       id: 'note-' + Date.now(),
       patientId: data.patientId,
       date: new Date().toISOString(),
       vetName: data.vetName,
+      vetLicenseNumber: data.vetLicenseNumber || undefined,
       notes: data.notes,
       prescription: data.prescription,
       prescriptionUrl: data.prescriptionUrl,
       attachments: data.attachments,
-      attachmentUrls: data.attachmentUrls
+      attachmentUrls: data.attachmentUrls,
+      sintomas: data.sintomas,
+      recomendaciones: data.recomendaciones,
+      proximaCitaId: data.proximaCitaId,
+      citaId: citaAtendidaId
     };
     setClinicalNotes([newNote, ...clinicalNotes]);
     insertClinicalNoteToSupabase(newNote).then(res => {
       if (res.success) adoptarUuidEnSesion(newNote.id, res.id);
     });
+
+    // Cerrar la cita atendida en la agenda única.
+    if (citaAtendidaId) {
+      setMedicalAppointments(prev => prev.map(a =>
+        a.id === citaAtendidaId ? { ...a, status: 'completed' as const } : a
+      ));
+      updateMedicalAppointmentInSupabase(citaAtendidaId, { status: 'completed' });
+      setPendingConsultationAppointment(null);
+    }
 
     const pat = patients.find(p => p.id === data.patientId);
     if (pat) {
@@ -630,6 +759,26 @@ export const App: React.FC = () => {
     }
     setActiveModuleState('pacientes');
     setActiveSubmodule('ficha-pacientes');
+  };
+
+  const handleStartConsultation = (appointment: MedicalAppointment) => {
+    const pat = patients.find(p => p.id === appointment.patientId);
+    if (!pat) {
+      setNotifModal({
+        isOpen: true,
+        title: 'Cliente provisional sin ficha',
+        type: 'warning',
+        message:
+          'Esta cita del portal/WhatsApp todavía no está vinculada a una ficha. ' +
+          'Verifica tutor y mascota en recepción y vincúlalos antes de iniciar la consulta; ' +
+          'no se vinculó automáticamente para evitar duplicados.'
+      });
+      return;
+    }
+    setSelectedPatient(pat);
+    setPendingConsultationAppointment(appointment);
+    setActiveModuleState('clinica');
+    setActiveSubmodule('fichas-medicas');
   };
 
   const handleUpdateClinicalNote = (noteId: string, updatedFields: { notes?: string; prescription?: string }) => {
@@ -1527,8 +1676,15 @@ export const App: React.FC = () => {
         isSidebarCollapsed={isSidebarCollapsed}
         isMobile={isMobile}
         onOpenMobileNav={() => setIsMobileNavOpen(true)}
-        lowStockCount={getLowStockAlerts(products).length}
-        onToggleAlerts={() => setShowLowStockModal(prev => !prev)}
+        lowStockCount={getLowStockAlerts(products).length + internalAlertsCount}
+        onToggleAlerts={() => {
+          if (internalAlertsCount > 0) {
+            setActiveModuleState('clinica');
+            setActiveSubmodule('calendario-clinica');
+          } else {
+            setShowLowStockModal(prev => !prev);
+          }
+        }}
         theme={theme}
         onToggleTheme={handleToggleTheme}
       />
@@ -1602,11 +1758,17 @@ export const App: React.FC = () => {
               <>
                 {activeSubmodule === 'fichas-medicas' && (
                   <NewConsultationView
+                    key={pendingConsultationAppointment?.id || 'consulta-nueva'}
                     patients={patients}
                     selectedPatient={selectedPatient}
                     onSaveConsultation={handleSaveFullConsultation}
-                    onCancel={() => handleSetActiveModule('clinica')}
+                    onCancel={() => {
+                      setPendingConsultationAppointment(null);
+                      handleSetActiveModule('clinica');
+                    }}
                     currentVetName={userSession?.name}
+                    appointmentId={pendingConsultationAppointment?.id}
+                    initialReason={pendingConsultationAppointment?.reason}
                   />
                 )}
 
@@ -1628,6 +1790,12 @@ export const App: React.FC = () => {
                 )}
 
                 {activeSubmodule === 'calendario-clinica' && (
+                  <div className="flex h-full flex-col gap-4 overflow-y-auto pr-1">
+                    <InternalAlertsPanel
+                      atendidaPor={userSession?.username}
+                      onNewCountChange={setInternalAlertsCount}
+                    />
+                    <div className="min-h-[720px] flex-1">
                   <AgendaView
                     patients={patients}
                     medicalAppointments={medicalAppointments}
@@ -1645,7 +1813,10 @@ export const App: React.FC = () => {
                     initialReason={schedulePrefill.reason}
                     autoOpenNewModal={schedulePrefill.autoOpen}
                     currentVetName={userSession?.name}
+                    onStartConsultation={handleStartConsultation}
                   />
+                    </div>
+                  </div>
                 )}
               </>
             )}

@@ -515,6 +515,9 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
    */
   const processUnreadChats = useCallback(async () => {
     if (botProcessingRef.current) return;
+    // Con el bot en servidor activo, el navegador solo muestra chats:
+    // responder también aquí duplicaría mensajes y citas.
+    if (import.meta.env.VITE_WHATSAPP_SERVER_BOT_ENABLED === 'true') return;
     if (!botConfig?.enabled) return;
     if (connectionState !== 'open' || !config.apiUrl || !config.apiKey) return;
     const unreadChats = chats.filter(c => (c.unreadCount || 0) > 0).slice(0, 5);
@@ -994,8 +997,8 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
               <Bot className="w-3.5 h-3.5" />
               <span>Bot</span>
               <span
-                className={`w-2 h-2 rounded-full ${botConfig?.enabled ? 'bg-emerald-500' : 'bg-slate-400'}`}
-                title={botConfig?.enabled ? 'Bot activado' : 'Bot desactivado'}
+                className={`w-2 h-2 rounded-full ${import.meta.env.VITE_WHATSAPP_SERVER_BOT_ENABLED === 'true' || botConfig?.enabled ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                title={import.meta.env.VITE_WHATSAPP_SERVER_BOT_ENABLED === 'true' ? 'Bot en servidor activado (24/7)' : botConfig?.enabled ? 'Bot del navegador activado' : 'Bot desactivado'}
               />
             </button>
           )}

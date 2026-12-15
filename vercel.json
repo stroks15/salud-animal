@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/agendar", "destination": "/index.html" },
+    { "source": "/cita/:token", "destination": "/index.html" }
+  ]
+}

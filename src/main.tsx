@@ -1,11 +1,45 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import { App } from './App';
 import './index.css';
+
+// Rutas públicas sin login: se cargan aparte para no montar el panel interno
+// ni cargar datos de la clínica en el navegador del cliente.
+const PublicBookingPage = lazy(() =>
+  import('./components/Public/PublicBookingPage').then((m) => ({ default: m.PublicBookingPage }))
+);
+const PublicAppointmentManagePage = lazy(() =>
+  import('./components/Public/PublicAppointmentManagePage').then((m) => ({
+    default: m.PublicAppointmentManagePage,
+  }))
+);
+const App = lazy(() => import('./App').then((m) => ({ default: m.App })));
+
+function Root() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/agendar') {
+    return (
+      <Suspense fallback={<p style={{ padding: 24 }}>Cargando agenda…</p>}>
+        <PublicBookingPage />
+      </Suspense>
+    );
+  }
+  if (path.startsWith('/cita/')) {
+    return (
+      <Suspense fallback={<p style={{ padding: 24 }}>Cargando tu cita…</p>}>
+        <PublicAppointmentManagePage />
+      </Suspense>
+    );
+  }
+  return (
+    <Suspense fallback={<p style={{ padding: 24 }}>Cargando Salud Animal…</p>}>
+      <App />
+    </Suspense>
+  );
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <Root />
   </React.StrictMode>
 );
 
