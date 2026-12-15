@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { PrivateFileLink } from '../Common/PrivateFileLink';
+import { openPrivateFile } from '../../domain/services/privateStorageService';
 import { SupplierBill, SupplierQuote, ExpenseRecord, SupplierPayment, SupplierPaymentMethod, SupplierCreditTerm, Product } from '../../domain/types';
 import { calculateSupplierTotals, calculateMonthlyExpenditureProjections, groupProjectionsByYear, formatInvoiceFullNumber, filterBillsByDateRange, filterPaymentsByDateRange, getDefaultDateRange, filterAndSortSupplierBills, getDeleteBillConfirmationDetails } from '../../domain/services/supplierService';
 import { filterExpenseRecords, calculateExpenseTotals } from '../../domain/services/expenseService';
@@ -1039,17 +1041,15 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                             </td>
                             <td className="p-sm px-md" onClick={(e) => e.stopPropagation()}>
                               {bill.voucherUrl ? (
-                                <a
-                                  href={bill.voucherUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
+                                <PrivateFileLink
+                                  value={bill.voucherUrl}
+                                  downloadName={bill.voucherName}
                                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#E8F5E9] text-[#27AE60] hover:bg-[#C8E6C9] border border-[#27AE60]/30 transition-colors cursor-pointer"
                                   title={`Ver/Descargar ${bill.voucherName || 'Comprobante'}`}
                                 >
                                   <span className="material-symbols-outlined text-[12px]">download</span>
                                   <span className="truncate max-w-[120px] font-semibold">{bill.voucherName || 'Ver Comprobante'}</span>
-                                </a>
+                                </PrivateFileLink>
                               ) : bill.voucherName ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#E8F5E9] text-[#27AE60] border border-[#27AE60]/30" title={bill.voucherName}>
                                   <span className="material-symbols-outlined text-[12px]">attach_file</span>
@@ -1157,16 +1157,10 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                         </td>
                         <td className="p-sm px-md">
                           {pay.voucherUrl ? (
-                            <a
-                              href={pay.voucherUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#E8F5E9] text-[#27AE60] hover:bg-[#C8E6C9] border border-[#27AE60]/30 transition-colors cursor-pointer"
-                              title={`Ver/Descargar ${pay.voucherName || 'Comprobante'}`}
-                            >
+                            <PrivateFileLink value={pay.voucherUrl} downloadName={pay.voucherName} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#E8F5E9] text-[#27AE60] hover:bg-[#C8E6C9] border border-[#27AE60]/30 transition-colors cursor-pointer" title={`Ver/Descargar ${pay.voucherName || 'Comprobante'}`}>
                               <span className="material-symbols-outlined text-[12px]">download</span>
                               <span className="truncate max-w-[120px] font-semibold">{pay.voucherName || 'Ver comprobante'}</span>
-                            </a>
+                            </PrivateFileLink>
                           ) : pay.voucherName ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-[#E8F5E9] text-[#27AE60] border border-[#27AE60]/30" title={pay.voucherName}>
                               <span className="material-symbols-outlined text-[12px]">attach_file</span>
@@ -1336,13 +1330,13 @@ export const SuppliersView: React.FC<SuppliersViewProps> = ({
                       <td className="p-sm px-md">
                         {exp.voucherUrl || exp.voucherFile ? (
                           <a
-                            href={exp.voucherUrl || '#'}
-                            target={exp.voucherUrl ? "_blank" : undefined}
-                            rel="noopener noreferrer"
+                            href="#"
                             onClick={(e) => {
-                              if (!exp.voucherUrl) {
-                                e.preventDefault();
-                                alert(`Comprobante adjunto: ${exp.voucherFile || 'Archivo'}\n(Cargado sin enlace público)`);
+                              e.preventDefault();
+                              if (exp.voucherUrl) {
+                                void openPrivateFile(exp.voucherUrl, exp.voucherFile);
+                              } else {
+                                alert(`Comprobante adjunto: ${exp.voucherFile || 'Archivo'}\n(Cargado sin enlace)`);
                               }
                             }}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 hover:text-emerald-700 border border-emerald-500/30 transition-all cursor-pointer shadow-2xs group"

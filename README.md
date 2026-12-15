@@ -40,8 +40,7 @@ demo son `carlos`, `luis` y `veterinario`, contraseña **`SaludAnimal123`**:
 
 El correo (`carlos@salud-animal.mx`, etc.) sigue existiendo por dentro para
 resolver la cuenta de Supabase Auth, pero **nunca se pide ni se muestra en
-la pantalla de acceso**. Para uso real, desactiva el demo con
-`VITE_DEMO_LOGIN=false` y conecta Supabase Auth (abajo).
+la pantalla de acceso**. Para uso real, crea primero los usuarios reales de Supabase Auth, pruébalos y solo después desactiva el demo con `VITE_DEMO_LOGIN=false` (abajo).
 
 ## Cómo correrlo
 
@@ -62,8 +61,12 @@ npm test         # pruebas unitarias (Vitest)
    está obsoleto: no lo uses.
 2. Copia `.env.example` a `.env` y pon tus valores:
    `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
-3. Crea los usuarios en Supabase Auth con `user_metadata.role` en
-   `Administrador`, `Veterinario` o `Recepcion`.
+3. Crea los usuarios en Supabase Auth y asigna el rol solo en
+   `app_metadata.role`: `admin`/`administrador`/`maestro`,
+   `veterinario` o `recepcion`. Sin rol válido el acceso se deniega;
+   `user_metadata.role` no concede permisos. Usuarios cortos aceptados:
+   `carlos`, `luis`, `veterinario` y `dexterh4ck` (se resuelven a su
+   correo interno `@salud-animal.mx`).
 
 Sin estas variables la app usa los datos demo locales y no llama a ningún
 servidor. El módulo de WhatsApp necesita además `VITE_EVOLUTION_API_URL`,

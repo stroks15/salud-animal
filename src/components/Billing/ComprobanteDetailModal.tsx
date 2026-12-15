@@ -1,6 +1,7 @@
 import React from 'react';
 import { TutorAccountMovement, BillReceipt, PaymentMethod } from '../../domain/types';
 import { formatDate } from '../../utils/dateUtils';
+import { openPrivateFile } from '../../domain/services/privateStorageService';
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
@@ -32,16 +33,7 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
   };
 
   const handleDownloadVoucher = (url: string, name?: string) => {
-    if (url.startsWith('data:')) {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = name || `Comprobante_${movement.id}`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } else {
-      window.open(url, '_blank');
-    }
+    void openPrivateFile(url, name || `Comprobante_${movement.id}`);
   };
 
   const formatDocType = (docType?: string) => {

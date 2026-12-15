@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient';
+import { uploadPrivateFile } from './privateStorageService';
 import { 
   Patient, 
   ClinicalNote, 
@@ -1308,38 +1309,13 @@ export async function updateSupplierBillInSupabase(id: string, bill: Partial<Sup
   }
 }
 
-export async function uploadInvoiceVoucherToSupabase(file: File): Promise<{ voucherName: string; voucherUrl: string } | null> {
-  try {
-    const fileExt = file.name.split('.').pop() || 'pdf';
-    const cleanFileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-    const filePath = `facturas/${cleanFileName}`;
-
-    const { data, error } = await supabase.storage
-      .from('veterinaria-archivos')
-      .upload(filePath, file, {
-        cacheControl: '3600',
-        upsert: false
-      });
-
-    if (error) {
-      console.error('Error uploading invoice voucher to Supabase Storage:', error);
-      return null;
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from('veterinaria-archivos')
-      .getPublicUrl(data.path);
-
-    return {
-      voucherName: file.name,
-      voucherUrl: publicUrlData.publicUrl
-    };
-  } catch (err) {
-    console.error('Exception uploading invoice voucher to Supabase Storage:', err);
-    return null;
-  }
+export async function uploadInvoiceVoucherToSupabase(file: File): Promise<{ voucherName: string; voucherUrl: string; voucherPath: string; signedUrl: string } | null> {
+  const uploaded = await uploadPrivateFile('facturas', file, file.name);
+  if (!uploaded) return null;
+  // voucherUrl conserva el nombre histórico del campo, pero guarda la ruta
+  // privada; la URL firmada se genera al abrir y no se persiste.
+  return { voucherName: uploaded.name, voucherUrl: uploaded.path, voucherPath: uploaded.path, signedUrl: uploaded.signedUrl };
 }
-
 export async function deleteSupplierBillFromSupabase(id: string): Promise<SyncResult> {
   if (!esUuidReal(id)) {
     return resultadoModoLocal('la factura de proveedor no tiene uuid de Supabase; se quitó solo de esta sesión.');
@@ -1603,99 +1579,19 @@ export async function insertSupplierPaymentToSupabase(payment: SupplierPayment):
   }
 }
 
-export async function uploadVoucherToSupabase(file: File): Promise<{ voucherName: string; voucherUrl: string } | null> {
-  try {
-    const fileExt = file.name.split('.').pop() || 'pdf';
-    const cleanFileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-    const filePath = `comprobantes/${cleanFileName}`;
-
-    const { data, error } = await supabase.storage
-      .from('veterinaria-archivos')
-      .upload(filePath, file, {
-        cacheControl: '3600',
-        upsert: false
-      });
-
-    if (error) {
-      console.error('Error uploading voucher to Supabase Storage:', error);
-      return null;
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from('veterinaria-archivos')
-      .getPublicUrl(data.path);
-
-    return {
-      voucherName: file.name,
-      voucherUrl: publicUrlData.publicUrl
-    };
-  } catch (err) {
-    console.error('Exception uploading voucher to Supabase Storage:', err);
-    return null;
-  }
+export async function uploadVoucherToSupabase(file: File): Promise<{ voucherName: string; voucherUrl: string; voucherPath: string; signedUrl: string } | null> {
+  const uploaded = await uploadPrivateFile('comprobantes', file, file.name);
+  if (!uploaded) return null;
+  return { voucherName: uploaded.name, voucherUrl: uploaded.path, voucherPath: uploaded.path, signedUrl: uploaded.signedUrl };
 }
-
-export async function uploadConsultationAttachmentToSupabase(file: File): Promise<{ fileName: string; fileUrl: string } | null> {
-  try {
-    const fileExt = file.name.split('.').pop() || 'pdf';
-    const cleanFileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-    const filePath = `consultas/${cleanFileName}`;
-
-    const { data, error } = await supabase.storage
-      .from('veterinaria-archivos')
-      .upload(filePath, file, {
-        cacheControl: '3600',
-        upsert: false
-      });
-
-    if (error) {
-      console.error('Error uploading consultation attachment to Supabase Storage:', error);
-      return null;
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from('veterinaria-archivos')
-      .getPublicUrl(data.path);
-
-    return {
-      fileName: file.name,
-      fileUrl: publicUrlData.publicUrl
-    };
-  } catch (err) {
-    console.error('Exception uploading consultation attachment to Supabase Storage:', err);
-    return null;
-  }
+export async function uploadConsultationAttachmentToSupabase(file: File): Promise<{ fileName: string; fileUrl: string; filePath: string; signedUrl: string } | null> {
+  const uploaded = await uploadPrivateFile('consultas', file, file.name);
+  if (!uploaded) return null;
+  return { fileName: uploaded.name, fileUrl: uploaded.path, filePath: uploaded.path, signedUrl: uploaded.signedUrl };
 }
-
-export async function uploadPrescriptionToSupabase(fileOrBlob: File | Blob, originalName?: string): Promise<{ fileName: string; fileUrl: string } | null> {
-  try {
-    const name = originalName || (fileOrBlob instanceof File ? fileOrBlob.name : `receta_${Date.now()}.pdf`);
-    const fileExt = name.split('.').pop() || 'pdf';
-    const cleanFileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-    const filePath = `recetas/${cleanFileName}`;
-
-    const { data, error } = await supabase.storage
-      .from('veterinaria-archivos')
-      .upload(filePath, fileOrBlob, {
-        cacheControl: '3600',
-        upsert: false
-      });
-
-    if (error) {
-      console.error('Error uploading prescription to Supabase Storage:', error);
-      return null;
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from('veterinaria-archivos')
-      .getPublicUrl(data.path);
-
-    return {
-      fileName: name,
-      fileUrl: publicUrlData.publicUrl
-    };
-  } catch (err) {
-    console.error('Exception uploading prescription to Supabase Storage:', err);
-    return null;
-  }
+export async function uploadPrescriptionToSupabase(fileOrBlob: File | Blob, originalName?: string): Promise<{ fileName: string; fileUrl: string; filePath: string; signedUrl: string } | null> {
+  const name = originalName || (fileOrBlob instanceof File ? fileOrBlob.name : `receta_${Date.now()}.pdf`);
+  const uploaded = await uploadPrivateFile('recetas', fileOrBlob, name);
+  if (!uploaded) return null;
+  return { fileName: uploaded.name, fileUrl: uploaded.path, filePath: uploaded.path, signedUrl: uploaded.signedUrl };
 }

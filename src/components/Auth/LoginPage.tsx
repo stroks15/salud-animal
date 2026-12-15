@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { authenticateUser, UserSession } from '../../domain/services/authService';
+import { authenticateUser, isDemoLoginEnabled, UserSession } from '../../domain/services/authService';
 
 interface LoginPageProps {
   onLoginSuccess: (session: UserSession) => void;
@@ -146,10 +146,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
           {/* Acceso demo + datos de la clínica */}
           <div className="mt-6 bg-blue-50 border border-blue-100 rounded-xl p-4 text-xs text-slate-700">
-            <p className="font-bold text-[#1E40AF] mb-1">Acceso demo</p>
-            <p>Carlos (Administrador), Luis (Recepción) o Veterinario</p>
-            <p>Contraseña: <span className="font-mono font-semibold">SaludAnimal123</span></p>
-            <p className="mt-3 font-bold text-[#1E40AF]">Clínica Veterinaria Salud Animal</p>
+{isDemoLoginEnabled() && (
+              <>
+                <p className="font-bold text-[#1E40AF] mb-1">Acceso demo</p>
+                <p>Carlos (Administrador), Luis (Recepción) o Veterinario</p>
+                <p>Contraseña: <span className="font-mono font-semibold">SaludAnimal123</span></p>
+              </>
+            )}
+            <p className={`${isDemoLoginEnabled() ? 'mt-3 ' : ''}font-bold text-[#1E40AF]`}>Clínica Veterinaria Salud Animal</p>
             <p>José Bernardo Couto 226, Nezahualcóyotl, Méx. · Tel. 55 7958 0706</p>
             <p>
               <a className="text-[#1E40AF] font-semibold underline" href="https://maps.app.goo.gl/WHg2VspmeGKHDkxG7" target="_blank" rel="noreferrer">

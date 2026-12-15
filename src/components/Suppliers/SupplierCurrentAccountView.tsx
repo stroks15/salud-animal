@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { PrivateFileLink } from '../Common/PrivateFileLink';
 import { SupplierBill, SupplierPayment, SupplierCreditTerm } from '../../domain/types';
 import { 
   calculateSupplierSummaryBalances, 
@@ -469,15 +470,9 @@ export const SupplierCurrentAccountView: React.FC<SupplierCurrentAccountViewProp
                           <td className="py-2.5 px-3 text-center">
                             <div className="flex items-center justify-center gap-1.5">
                               {m.voucherUrl && (
-                                <a
-                                  href={m.voucherUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="p-1 text-[#1E40AF] hover:bg-purple-100 rounded transition-colors"
-                                  title={m.voucherName || 'Ver comprobante adjunto'}
-                                >
+                                <PrivateFileLink value={m.voucherUrl} downloadName={m.voucherName} className="p-1 text-[#1E40AF] hover:bg-purple-100 rounded transition-colors" title={m.voucherName || 'Ver comprobante adjunto'}>
                                   <span className="material-symbols-outlined text-[16px]">description</span>
-                                </a>
+                                </PrivateFileLink>
                               )}
                               {onOpenRegisterPayment && m.type === 'bill' && m.status !== 'Pagado' && m.status !== 'paid' && (
                                 <button

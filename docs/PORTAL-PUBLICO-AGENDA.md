@@ -1,9 +1,11 @@
 # Portal público, agenda única y alertas — Salud Animal
 
-Estado: **código listo en rama, producción no activada**. El portal queda
+Estado: **PR #5 y PR #6 fusionados en `main` y desplegados en Vercel**
+(merge del PR #6 `7d50aa1`, despliegue Ready verificado el 2026-12-15),
+pero **portal y bot todavía no activos para clientes**. El portal sigue
 detrás de `VITE_PUBLIC_BOOKING_ENABLED=false` hasta aplicar la migración
 0006, cerrar RLS/`anon`, verificar usuarios reales y probar con citas de
-ejemplo. No fusionar a `main` ni publicar sin aprobación de Edgar.
+ejemplo. No activar en producción sin aprobación de Edgar.
 
 ## Qué incluye
 
@@ -48,8 +50,8 @@ ejemplo. No fusionar a `main` ni publicar sin aprobación de Edgar.
 
 ## Orden seguro de activación (requiere a Edgar)
 
-1. Fusionar primero la integración PR #3 + PR #4 y después esta rama del
-   portal, en ese orden, revisando los PR.
+1. Hecho: PR #5 (integración PR #3 + PR #4) y PR #6 (portal/bot)
+   fusionados en ese orden y desplegados; `/agendar` responde apagado.
 2. Confirmar que la migración 0005 ya está aplicada y verificada en el
    proyecto Supabase correcto (`nextli`) antes de tocar la 0006.
 3. Respaldo/branch de Supabase y ventana de baja actividad.
@@ -62,12 +64,16 @@ ejemplo. No fusionar a `main` ni publicar sin aprobación de Edgar.
      Nunca usar `user_metadata.role` para permisos.
    - lecturas actuales con anon key o URLs públicas del bucket
      `veterinaria-archivos`: la 0006 cierra `anon` y vuelve privado el
-     bucket; el frontend debe usar sesión del personal o signed URLs.
+     bucket; el frontend guarda rutas del bucket y genera signed URLs al abrir comprobantes/adjuntos; las URL públicas anteriores se resuelven a su ruta y se firman.
 5. Aplicar `docs/migracion-0006-portal-agenda-whatsapp.sql` en producción
    solo con aprobación explícita. Revisar las verificaciones del final:
    solapes = 0, `anon` sin grants directos y solo RPC públicas, RLS activo.
-6. En Vercel: `VITE_DEMO_LOGIN=false`, usuarios reales verificados y
-   recién entonces `VITE_PUBLIC_BOOKING_ENABLED=true`.
+6. Crear/verificar primero todos los usuarios reales (Carlos `admin`,
+   Luis `admin`, Veterinario `veterinario`, Dexterh4ck `admin`/`maestro`)
+   y probar su acceso. Solo después poner en Vercel
+   `VITE_DEMO_LOGIN=false` —con el demo apagado no autentican cuentas
+   locales ni sesiones guardadas sin Supabase Auth y rol válido— y recién
+   entonces `VITE_PUBLIC_BOOKING_ENABLED=true`.
 7. Desplegar Edge Functions del bot/worker, configurar secretos de
    servidor, conectar WhatsApp por QR, webhook y cron. Ver
    `docs/BOT-WHATSAPP-SERVIDOR.md`.

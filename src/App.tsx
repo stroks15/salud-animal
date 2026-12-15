@@ -18,7 +18,7 @@ import { RemindersView } from './components/WhatsApp/RemindersView';
 import { FinanceView } from './components/Finance/FinanceView';
 import { UsersView } from './components/Users/UsersView';
 import { LoginPage } from './components/Auth/LoginPage';
-import { UserSession, saveUserSession, loadSavedUserSession, clearUserSession } from './domain/services/authService';
+import { UserSession, saveUserSession, loadSavedUserSession, clearUserSession, isDemoLoginEnabled, restoreSavedUserSession, sessionFromSupabaseUser } from './domain/services/authService';
 import { resolveShortcutNavigationTarget } from './domain/services/navigationService';
 import { supabase, isSupabaseConfigured } from './domain/supabaseClient';
 
@@ -160,7 +160,23 @@ export const App: React.FC = () => {
     setTheme(prev => toggleTheme(prev));
   }, []);
 
-  const [userSession, setUserSession] = useState<UserSession | null>(loadSavedUserSession);
+  const [userSession, setUserSession] = useState<UserSession | null>(() =>
+    isDemoLoginEnabled() ? loadSavedUserSession() : null
+  );
+  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(() => !isDemoLoginEnabled());
+
+  useEffect(() => {
+    if (isDemoLoginEnabled()) return;
+    let cancelled = false;
+    restoreSavedUserSession()
+      .then((session) => {
+        if (!cancelled) setUserSession(session);
+      })
+      .finally(() => {
+        if (!cancelled) setIsRestoringSession(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
   const [showLowStockModal, setShowLowStockModal] = useState<boolean>(false);
   const [activeModule, setActiveModuleState] = useState<ActiveModule>('pacientes');
   const [activeSubmodule, setActiveSubmodule] = useState<string>('ficha-pacientes');
@@ -478,25 +494,23 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (!isDemoLoginEnabled() && !authSession?.user) {
+        clearUserSession();
+        setUserSession(null);
+        return;
+      }
+
       if (authSession?.user) {
-        const meta = authSession.user.user_metadata || {};
-        const rawRole = (meta.role || '').toLowerCase();
-        let role: 'Administrador' | 'Veterinario' | 'Recepcion' = 'Administrador';
-        if (rawRole.includes('admin') || rawRole === 'administrador') {
-          role = 'Administrador';
-        } else if (rawRole.includes('vet') || rawRole === 'veterinario') {
-          role = 'Veterinario';
-        } else if (rawRole.includes('recep') || rawRole === 'recepcion') {
-          role = 'Recepcion';
-        }
-        const updatedSession: UserSession = {
-          username: authSession.user.email || '',
-          name: meta.full_name || meta.nombre || authSession.user.email || '',
-          role,
-          roleLabel: meta.roleLabel || (role === 'Administrador' ? 'Administrador General' : role === 'Veterinario' ? 'Médico Veterinario' : 'Recepción')
-        };
-        
-        if (!userSession || userSession.username !== updatedSession.username || userSession.role !== updatedSession.role) {
+        const updatedSession = sessionFromSupabaseUser(authSession.user);
+        if (!updatedSession) {
+          if (!isDemoLoginEnabled()) {
+            clearUserSession();
+            setUserSession(null);
+            return;
+          }
+          // En demo se conserva la sesión local; una sesión Supabase sin
+          // rol válido nunca eleva permisos.
+        } else if (!userSession || userSession.username !== updatedSession.username || userSession.role !== updatedSession.role) {
           setUserSession(updatedSession);
           saveUserSession(updatedSession);
         }
@@ -920,9 +934,10 @@ export const App: React.FC = () => {
   // Solo se notifica si la cita viene de WhatsApp (source === 'whatsapp'),
   // para no spamear a tutores cuyas citas no se gestionaron por ese canal.
   const isEvolutionConfigured = () => {
+    if (import.meta.env.VITE_WHATSAPP_SERVER_BOT_ENABLED === 'true') return false;
     try {
       const cfg = evolutionService.getConfig();
-      return Boolean(cfg?.apiUrl && cfg?.apiKey);
+      return Boolean(cfg?.apiUrl && cfg?.apiKey && cfg?.instance);
     } catch {
       return false;
     }
@@ -1659,6 +1674,14 @@ export const App: React.FC = () => {
     setActiveModuleState(nav.module);
     setActiveSubmodule(nav.submodule);
   };
+
+  if (isRestoringSession) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#1D4ED8] text-white">
+        <p className="text-sm font-semibold">Verificando sesión segura…</p>
+      </div>
+    );
+  }
 
   if (!userSession) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} />;
