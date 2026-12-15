@@ -33,6 +33,7 @@ import {
   type PosOrigenCargo,
   type PosPago,
   type PosRegistroBorrado,
+  type PosRetiro,
   type PosRolUsuario,
   type PosSnapshotBorrado,
   type PosTurnoCaja
@@ -107,19 +108,34 @@ export interface TotalesCuenta {
   totalCobrado: number;
   saldoPendiente: number;
   totalDescuentos: number;
+  /** Suma (positiva) de las reversas de cargos de la cuenta. */
+  totalReversas: number;
 }
 
 export function calcularTotalesCuenta(cuenta: PosCuenta): TotalesCuenta {
   const bruto = cuenta.cargos.reduce((s, c) => s + c.subtotal, 0);
   const totalDescuentos = cuenta.descuentos.reduce((s, d) => s + d.monto, 0);
-  const totalEsperado = redondear2(Math.max(0, bruto - totalDescuentos));
+  // La reversa NO es un cargo negativo (la tabla de cargos tiene
+  // CHECK precio/subtotal >= 0): es un movimiento tipo 'reversa' con
+  // monto negativo que resta de lo esperado, igual que en la base
+  // (trigger de recálculo corregido en la migración 0008 propuesta).
+  const totalReversas = cuenta.movimientos
+    .filter((m) => m.tipo === 'reversa')
+    .reduce((s, m) => s + Math.abs(m.monto), 0);
+  const totalEsperado = redondear2(Math.max(0, bruto - totalDescuentos - totalReversas));
   const totalCobrado = redondear2(cuenta.pagos.reduce((s, p) => s + p.monto, 0));
   return {
     totalEsperado,
     totalCobrado,
     saldoPendiente: redondear2(Math.max(0, totalEsperado - totalCobrado)),
-    totalDescuentos: redondear2(totalDescuentos)
+    totalDescuentos: redondear2(totalDescuentos),
+    totalReversas: redondear2(totalReversas)
   };
+}
+
+/** ¿Este cargo ya fue reversado en la cuenta? */
+export function cargoEstaReversado(cuenta: PosCuenta, cargoId: string): boolean {
+  return cuenta.movimientos.some((m) => m.tipo === 'reversa' && m.cargoId === cargoId);
 }
 
 function conTotales(cuenta: PosCuenta): PosCuenta {
@@ -303,13 +319,21 @@ export function aplicarDescuentoEnCuenta(
 // ---------------------------------------------------------------------------
 
 /** Crea el movimiento de corrección de un cargo: el cargo original queda
- *  intacto y se registra una reversa por el mismo monto. */
+ *  intacto y se registra una reversa por el mismo monto. La reversa es
+ *  un MOVIMIENTO, no un cargo negativo: la tabla de cargos de la
+ *  migración 0005 tiene CHECK cantidad > 0 y precio/subtotal >= 0, así
+ *  que un cargo negativo sería rechazado por la base. En Supabase la
+ *  escribe la RPC salud_animal_pos_reversar_cargo (migración 0008
+ *  propuesta, aún sin aplicar). */
 export function crearReversaDeCargo(
   cuenta: PosCuenta,
   cargoId: string,
   motivo: string,
   creadoPor: string
-): PosCuenta {
+): { cuenta: PosCuenta; movimiento: PosMovimiento } {
+  if (cuenta.estado !== 'abierta') {
+    throw new Error('Solo se pueden reversar cargos de una cuenta abierta.');
+  }
   const cargo = cuenta.cargos.find((c) => c.id === cargoId);
   if (!cargo) {
     throw new Error('El cargo a reversar no existe en esta cuenta.');
@@ -317,30 +341,32 @@ export function crearReversaDeCargo(
   if (!motivoValido(motivo)) {
     throw new Error('La reversa requiere un motivo de más de 15 caracteres.');
   }
-  const reversa: PosCargo = {
-    ...cargo,
-    id: generarIdPos('pos-cargo'),
-    descripcion: `Reversa: ${cargo.descripcion}`,
-    subtotal: -cargo.subtotal,
-    precioUnitario: -cargo.precioUnitario,
-    origen: 'manual',
-    creadoPor,
-    createdAt: new Date().toISOString()
-  };
+  if (cargoEstaReversado(cuenta, cargoId)) {
+    throw new Error('Este cargo ya fue reversado; no se puede reversar dos veces.');
+  }
+  const totales = calcularTotalesCuenta(cuenta);
+  if (cargo.subtotal > totales.saldoPendiente) {
+    throw new Error(
+      'No se puede reversar un cargo mayor al saldo pendiente: parte ya se cobró y la devolución necesita otro registro.'
+    );
+  }
   const movimiento: PosMovimiento = {
     id: generarIdPos('pos-mov'),
     cuentaId: cuenta.id,
     tipo: 'reversa',
     monto: -cargo.subtotal,
     motivo: motivo.trim(),
+    cargoId,
     creadoPor,
-    createdAt: reversa.createdAt
+    createdAt: new Date().toISOString()
   };
-  return conTotales({
-    ...cuenta,
-    cargos: [...cuenta.cargos, reversa],
-    movimientos: [...cuenta.movimientos, movimiento]
-  });
+  return {
+    cuenta: conTotales({
+      ...cuenta,
+      movimientos: [...cuenta.movimientos, movimiento]
+    }),
+    movimiento
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -404,6 +430,9 @@ export function generarSnapshotBorrado(
       monto: d.monto,
       motivo: d.motivo
     })),
+    reversas: cuenta.movimientos
+      .filter((m) => m.tipo === 'reversa')
+      .map((m) => ({ cargoId: m.cargoId, monto: m.monto, motivo: m.motivo })),
     montoTotalEsperado: totales.totalEsperado,
     montoTotalCobrado: totales.totalCobrado
   };
@@ -467,15 +496,64 @@ export function abrirTurnoCaja(input: {
   };
 }
 
+export interface EsperadoCorteCiego {
+  fondoInicial: number;
+  pagosEfectivo: number;
+  totalRetiros: number;
+  /** fondoInicial + pagosEfectivo − totalRetiros: lo que debe haber en caja. */
+  esperadoEfectivo: number;
+  esperadoTerminal: number;
+  esperadoTransferencia: number;
+}
+
+/**
+ * Lo esperado en el cierre ciego. En efectivo debe haber el fondo
+ * inicial, más los pagos en efectivo del turno, menos los retiros.
+ * Terminal y transferencia son solo desglose (no están en la caja).
+ * Solo cuentan pagos/retiros de ESTE turno; un pago sin turnoCajaId
+ * (capturado en modo local) se incluye porque el llamador ya filtró
+ * los pagos del turno.
+ */
+export function calcularEsperadoCorteCiego(input: {
+  turno: PosTurnoCaja;
+  pagos: PosPago[];
+  retiros?: PosRetiro[];
+}): EsperadoCorteCiego {
+  const pagos = input.pagos.filter((p) => !p.turnoCajaId || p.turnoCajaId === input.turno.id);
+  const retiros = (input.retiros || []).filter((r) => r.turnoCajaId === input.turno.id);
+  const fondoInicial = redondear2(input.turno.fondoInicial);
+  const pagosEfectivo = redondear2(
+    pagos.filter((p) => p.metodo === 'efectivo').reduce((s, p) => s + p.monto, 0)
+  );
+  const totalRetiros = redondear2(retiros.reduce((s, r) => s + r.monto, 0));
+  return {
+    fondoInicial,
+    pagosEfectivo,
+    totalRetiros,
+    esperadoEfectivo: redondear2(fondoInicial + pagosEfectivo - totalRetiros),
+    esperadoTerminal: redondear2(
+      pagos.filter((p) => p.metodo === 'terminal' || p.metodo === 'tarjeta').reduce((s, p) => s + p.monto, 0)
+    ),
+    esperadoTransferencia: redondear2(
+      pagos.filter((p) => p.metodo === 'transferencia').reduce((s, p) => s + p.monto, 0)
+    )
+  };
+}
+
 /**
  * Cierre ciego: el cajero captura lo contado y DESPUÉS el sistema
  * muestra lo esperado y la diferencia. La diferencia es
- * contado - esperado (sobrante positivo, faltante negativo).
+ * contado - esperado (sobrante positivo, faltante negativo), con
+ * esperado = fondo inicial + pagos en efectivo − retiros. La RPC
+ * salud_animal_pos_cerrar_turno_ciego de la migración 0005 solo sumaba
+ * los pagos en efectivo; la 0008 propuesta corrige esa fórmula en la
+ * base para que el corte guardado coincida con este cálculo.
  */
 export function cerrarTurnoCiego(input: {
   turno: PosTurnoCaja;
   contadoEfectivo: number;
   pagos: PosPago[];
+  retiros?: PosRetiro[];
   cerradoPor: string;
 }): { corte: PosCorteCaja; turno: PosTurnoCaja } {
   if (input.turno.estado !== 'abierto') {
@@ -484,25 +562,20 @@ export function cerrarTurnoCiego(input: {
   if (input.contadoEfectivo < 0) {
     throw new Error('Lo contado no puede ser negativo.');
   }
-  const esperadoEfectivo = redondear2(
-    input.pagos.filter((p) => p.metodo === 'efectivo').reduce((s, p) => s + p.monto, 0)
-  );
-  const esperadoTerminal = redondear2(
-    input.pagos.filter((p) => p.metodo === 'terminal' || p.metodo === 'tarjeta').reduce((s, p) => s + p.monto, 0)
-  );
-  const esperadoTransferencia = redondear2(
-    input.pagos.filter((p) => p.metodo === 'transferencia').reduce((s, p) => s + p.monto, 0)
-  );
+  const esperado = calcularEsperadoCorteCiego(input);
   const corte: PosCorteCaja = {
     id: generarIdPos('pos-corte'),
     turnoCajaId: input.turno.id,
     contadoEfectivo: redondear2(input.contadoEfectivo),
-    esperadoEfectivo,
-    esperadoTerminal,
-    esperadoTransferencia,
-    diferencia: redondear2(input.contadoEfectivo - esperadoEfectivo),
+    esperadoEfectivo: esperado.esperadoEfectivo,
+    esperadoTerminal: esperado.esperadoTerminal,
+    esperadoTransferencia: esperado.esperadoTransferencia,
+    diferencia: redondear2(input.contadoEfectivo - esperado.esperadoEfectivo),
     cerradoPor: input.cerradoPor,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    fondoInicial: esperado.fondoInicial,
+    pagosEfectivo: esperado.pagosEfectivo,
+    totalRetiros: esperado.totalRetiros
   };
   return {
     corte,
@@ -517,10 +590,10 @@ export function validarRetiroDobleConfirmacion(
   motivo: string,
   monto: number
 ): void {
-  if (!retiradoPor || !confirmadoPor) {
+  if (!retiradoPor?.trim() || !confirmadoPor?.trim()) {
     throw new Error('El retiro necesita quién retira y quién confirma.');
   }
-  if (retiradoPor === confirmadoPor) {
+  if (retiradoPor.trim().toLowerCase() === confirmadoPor.trim().toLowerCase()) {
     throw new Error('El retiro debe confirmarlo un usuario distinto de quien retira.');
   }
   if (!(motivo || '').trim()) {
@@ -543,6 +616,35 @@ export function solicitarCambioTurno(
     estado: 'pendiente',
     creadoEn: new Date().toISOString()
   };
+}
+
+/**
+ * Reglas para resolver un cambio de turno: solo si sigue pendiente,
+ * lo resuelve un usuario DISTINTO de quien lo solicitó (doble
+ * confirmación: la UI además verifica sus credenciales) y el rechazo
+ * exige motivo. La RPC de la migración 0005 no exigía nada de esto;
+ * la 0008 propuesta lo exige también en la base y, al aceptar, cierra
+ * el turno saliente y abre el entrante con el efectivo esperado.
+ */
+export function validarResolucionCambioTurno(input: {
+  estado: string;
+  solicitadoPor: string;
+  resueltoPor: string;
+  aceptado: boolean;
+  motivoRechazo?: string;
+}): void {
+  if (input.estado !== 'pendiente') {
+    throw new Error('Este cambio de turno ya fue resuelto.');
+  }
+  if (!input.resueltoPor?.trim()) {
+    throw new Error('Falta quién acepta o rechaza el cambio de turno.');
+  }
+  if (input.solicitadoPor.trim().toLowerCase() === input.resueltoPor.trim().toLowerCase()) {
+    throw new Error('El cambio de turno debe aceptarlo un usuario distinto de quien lo solicitó.');
+  }
+  if (!input.aceptado && !(input.motivoRechazo || '').trim()) {
+    throw new Error('El rechazo del cambio de turno requiere un motivo.');
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -4,6 +4,9 @@ import {
   getBreedNote,
   getVaccineScheduleFor,
   buildVaccineReminderMessage,
+  componentesDeVacuna,
+  vacunaCubreComponente,
+  normalizarNombreVacuna,
 } from './vaccineScheduleService';
 import type { Patient, VaccineDosis } from '../types';
 
@@ -133,6 +136,54 @@ describe('vaccineScheduleService', () => {
       expect(msg).toContain('Vencido');
     });
 
+    it('SÉXTUPLE CANINA + ANTIRRÁBICA recientes dejan al día Parvo/Moquillo/Hepatitis/Leptospira/Rabia', () => {
+      const doses = [
+        makeDose({ id: 'd1', vaccineName: 'SÉXTUPLE CANINA', applicationDate: '2026-11-01', expirationDate: '2027-11-01' }),
+        makeDose({ id: 'd2', vaccineName: 'ANTIRRÁBICA', applicationDate: '2026-11-01', expirationDate: '2027-11-01' }),
+        makeDose({ id: 'd3', vaccineName: 'Desparasitación interna', applicationDate: '2026-11-15', expirationDate: '2027-02-15' }),
+      ];
+      const result = evaluatePatientVaccineSchedule(makePatient(), doses, today);
+      for (const nombre of ['Parvovirus', 'Moquillo', 'Hepatitis', 'Leptospira', 'Rabia']) {
+        const fila = result.rows.find((r) => r.name === nombre);
+        expect(fila?.status, nombre).toBe('al_dia');
+        expect(fila?.lastAppliedDate, nombre).toBe('2026-11-01');
+      }
+      // Bordetella es opcional y la séxtuple no la cubre: sigue sin dosis.
+      expect(result.rows.find((r) => r.name === 'Bordetella')?.lastAppliedDate).toBeUndefined();
+    });
+
+    it('QUÍNTUPLE CANINA cubre Parvo/Moquillo/Hepatitis pero NO Leptospira ni Rabia', () => {
+      const doses = [
+        makeDose({ id: 'd1', vaccineName: 'QUÍNTUPLE CANINA', applicationDate: '2026-11-01', expirationDate: '2027-11-01' }),
+      ];
+      const result = evaluatePatientVaccineSchedule(makePatient(), doses, today);
+      for (const nombre of ['Parvovirus', 'Moquillo', 'Hepatitis']) {
+        expect(result.rows.find((r) => r.name === nombre)?.status, nombre).toBe('al_dia');
+      }
+      expect(result.rows.find((r) => r.name === 'Leptospira')?.lastAppliedDate).toBeUndefined();
+      expect(result.rows.find((r) => r.name === 'Rabia')?.lastAppliedDate).toBeUndefined();
+    });
+
+    it('alias sin acentos ni mayúsculas: «sextuple» y «antirrabica» también cuentan', () => {
+      const doses = [
+        makeDose({ id: 'd1', vaccineName: 'sextuple canina', applicationDate: '2026-11-01', expirationDate: '2027-11-01' }),
+        makeDose({ id: 'd2', vaccineName: 'Antirrabica', applicationDate: '2026-11-01', expirationDate: '2027-11-01' }),
+      ];
+      const result = evaluatePatientVaccineSchedule(makePatient(), doses, today);
+      expect(result.rows.find((r) => r.name === 'Parvovirus')?.status).toBe('al_dia');
+      expect(result.rows.find((r) => r.name === 'Rabia')?.status).toBe('al_dia');
+    });
+
+    it('séxtuple vencida hace más de un año deja sus componentes vencidos, no faltantes', () => {
+      const doses = [
+        makeDose({ id: 'd1', vaccineName: 'SÉXTUPLE CANINA', applicationDate: '2025-01-10', expirationDate: '2026-01-10' }),
+      ];
+      const result = evaluatePatientVaccineSchedule(makePatient(), doses, today);
+      for (const nombre of ['Parvovirus', 'Moquillo', 'Hepatitis', 'Leptospira']) {
+        expect(result.rows.find((r) => r.name === nombre)?.status, nombre).toBe('vencido');
+      }
+    });
+
     it('sin pendientes, el mensaje dice que está al día', () => {
       const doses = [
         makeDose({ applicationDate: '2026-11-01', expirationDate: '2027-11-01' }),
@@ -149,5 +200,40 @@ describe('vaccineScheduleService', () => {
       expect(result.vencidos).toBe(0);
       expect(result.faltantes).toBe(0);
     });
+  });
+});
+
+describe('alias de vacunas del catálogo real', () => {
+  it('normalizarNombreVacuna quita acentos, mayúsculas y espacios extra', () => {
+    expect(normalizarNombreVacuna('  SÉXTUPLE   CANINA ')).toBe('sextuple canina');
+    expect(normalizarNombreVacuna('ANTIRRÁBICA')).toBe('antirrabica');
+    expect(normalizarNombreVacuna(undefined)).toBe('');
+  });
+
+  it('componentesDeVacuna mapea séxtuple/quíntuple/antirrábica', () => {
+    expect(componentesDeVacuna('SÉXTUPLE CANINA')).toEqual([
+      'Parvovirus',
+      'Moquillo',
+      'Hepatitis',
+      'Leptospira',
+    ]);
+    expect(componentesDeVacuna('QUÍNTUPLE CANINA')).toEqual([
+      'Parvovirus',
+      'Moquillo',
+      'Hepatitis',
+    ]);
+    expect(componentesDeVacuna('ANTIRRÁBICA')).toEqual(['Rabia']);
+    expect(componentesDeVacuna('Triple felina')).toEqual([]);
+    expect(componentesDeVacuna('')).toEqual([]);
+  });
+
+  it('vacunaCubreComponente acepta alias y coincidencia directa', () => {
+    expect(vacunaCubreComponente('SÉXTUPLE CANINA', 'Leptospira')).toBe(true);
+    expect(vacunaCubreComponente('QUÍNTUPLE CANINA', 'Leptospira')).toBe(false);
+    expect(vacunaCubreComponente('ANTIRRÁBICA', 'Rabia')).toBe(true);
+    expect(vacunaCubreComponente('Rabia', 'Rabia')).toBe(true);
+    expect(vacunaCubreComponente('SÉXTUPLE CANINA', 'Bordetella')).toBe(false);
+    expect(vacunaCubreComponente('Desparasitación interna', 'desparasit')).toBe(true);
+    expect(vacunaCubreComponente(undefined, 'Rabia')).toBe(false);
   });
 });

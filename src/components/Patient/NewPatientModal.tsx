@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Species, Sex } from '../../domain/types';
+import { validarAltaPaciente } from '../../domain/services/patientService';
+import { avisar, datosDeEjemploActivos } from '../../domain/services/avisos';
 
 const PREDEFINED_ALERTS = [
   'Agresivo',
@@ -13,6 +15,8 @@ const PREDEFINED_ALERTS = [
 ];
 
 interface TutorOption {
+  /** uuid real del tutor en salud_animal_tutores: se reutiliza tal cual. */
+  ownerId?: string;
   ownerName: string;
   ownerPhone?: string;
   address?: string;
@@ -30,6 +34,8 @@ interface NewPatientModalProps {
     birthDate: string;
     ownerName: string;
     ownerPhone?: string;
+    /** uuid del tutor existente elegido; vacío si el tutor es nuevo. */
+    ownerId?: string;
     weightKg?: number;
     alerts?: string[];
   }) => void;
@@ -37,26 +43,45 @@ interface NewPatientModalProps {
 
 export const NewPatientModal: React.FC<NewPatientModalProps> = ({
   onClose,
-  existingTutores = [
-    { ownerName: 'Carlos Mendoza', ownerPhone: '+52 55 4455 6677' },
-    { ownerName: 'Ana Gómez', ownerPhone: '+52 55 5566 7788' },
-    { ownerName: 'Lucía Fernández', ownerPhone: '+52 55 6677 8899' },
-    { ownerName: 'Roberto Gómez', ownerPhone: '+52 55 7788 9900' }
-  ],
+  // Sin tutores inventados: solo los reales que pase la vista. Si no
+  // hay ninguno, el alta crea el tutor explícitamente.
+  existingTutores = [],
   onAddPatient
 }) => {
+  // Tutores reales sin duplicados (por uuid o por nombre).
+  const tutoresReales = useMemo(() => {
+    const vistos = new Set<string>();
+    return existingTutores
+      .filter((tutor) => {
+        const clave = tutor.ownerId?.trim() || tutor.ownerName.trim().toLowerCase();
+        if (!clave || vistos.has(clave)) return false;
+        vistos.add(clave);
+        return true;
+      })
+      .map((tutor) => ({
+        ...tutor,
+        // «Sin teléfono» es el texto de pantalla de getUniqueTutores,
+        // no un teléfono: se trata como vacío.
+        ownerPhone: tutor.ownerPhone === 'Sin teléfono' ? undefined : tutor.ownerPhone
+      }));
+  }, [existingTutores]);
   const [name, setName] = useState('');
   const [species, setSpecies] = useState<Species>('Canino');
   const [breed, setBreed] = useState('');
   const [sex, setSex] = useState<Sex>('Macho');
-  const [birthDate, setBirthDate] = useState('2022-01-01');
+  // Sin fecha ni peso por defecto: campos vacíos que se validan.
+  const [birthDate, setBirthDate] = useState('');
 
-  // Tutor selection mode
-  const [tutorMode, setTutorMode] = useState<'existing' | 'new'>(existingTutores.length > 0 ? 'existing' : 'new');
-  const [selectedTutorName, setSelectedTutorName] = useState<string>(existingTutores[0]?.ownerName || '');
-  const [ownerName, setOwnerName] = useState(existingTutores[0]?.ownerName || '');
-  const [ownerPhone, setOwnerPhone] = useState(existingTutores[0]?.ownerPhone || '');
-  const [weightKg, setWeightKg] = useState(10);
+  // Modo de tutor: nadie viene preseleccionado. Con tutores reales se
+  // empieza en «Elegir existente» pero sin elegir a ninguno; sin
+  // tutores reales, directo a crear el tutor en esta alta.
+  const [tutorMode, setTutorMode] = useState<'existing' | 'new'>(
+    tutoresReales.length > 0 ? 'existing' : 'new'
+  );
+  const [selectedTutorKey, setSelectedTutorKey] = useState<string>('');
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [weightKg, setWeightKg] = useState<string>('');
 
   // Selectable Alerts Chips
   const [selectedAlerts, setSelectedAlerts] = useState<string[]>([]);
@@ -64,15 +89,12 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
 
   const [errorMessage, setErrorMessage] = useState<string>('');
 
-  const handleSelectExistingTutor = (name: string) => {
-    setSelectedTutorName(name);
-    const found = existingTutores.find(t => t.ownerName === name);
-    if (found) {
-      setOwnerName(found.ownerName);
-      setOwnerPhone(found.ownerPhone || '');
-    } else {
-      setOwnerName(name);
-    }
+  const tutorSeleccionado = tutoresReales.find(
+    (t) => (t.ownerId?.trim() || t.ownerName) === selectedTutorKey
+  );
+
+  const handleSelectExistingTutor = (key: string) => {
+    setSelectedTutorKey(key);
   };
 
   const toggleAlertChip = (alertTag: string) => {
@@ -93,24 +115,40 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const finalOwnerName = tutorMode === 'existing' ? selectedTutorName : ownerName;
-
-    if (!name.trim() || !finalOwnerName.trim()) {
-      setErrorMessage('Por favor complete el nombre de la mascota y del dueño/tutor.');
+    const peso = weightKg.trim() === '' ? undefined : Number(weightKg);
+    const datos = {
+      name,
+      birthDate,
+      weightKg: peso,
+      tutorMode,
+      ownerId: tutorMode === 'existing' ? tutorSeleccionado?.ownerId : undefined,
+      ownerName: tutorMode === 'existing' ? tutorSeleccionado?.ownerName : ownerName,
+      ownerPhone: tutorMode === 'existing' ? tutorSeleccionado?.ownerPhone : ownerPhone
+    };
+    const errorValidacion = validarAltaPaciente(datos);
+    if (errorValidacion) {
+      setErrorMessage(errorValidacion);
+      avisar.error(errorValidacion);
       return;
     }
+    setErrorMessage('');
 
     onAddPatient({
       name: name.trim(),
       species,
-      breed: breed.trim() || 'Mestizo',
+      breed: breed.trim(),
       sex,
       birthDate,
-      ownerName: finalOwnerName.trim(),
-      ownerPhone: ownerPhone.trim() || undefined,
-      weightKg: Number(weightKg) || undefined,
+      ownerName: (datos.ownerName || '').trim(),
+      ownerPhone: datos.ownerPhone?.trim() || undefined,
+      // Tutor existente: viaja su uuid para reutilizar esa misma fila.
+      ownerId: datos.ownerId,
+      weightKg: peso,
       alerts: selectedAlerts.length > 0 ? selectedAlerts : undefined
     });
+    if (!datosDeEjemploActivos()) {
+      avisar.exito(`Paciente ${name.trim()} registrado correctamente.`);
+    }
 
     onClose();
   };
@@ -198,7 +236,7 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
 
           <div className="grid grid-cols-2 gap-md">
             <div>
-              <label className="font-semibold text-xs text-slate-700 block mb-1">Fecha de nacimiento</label>
+              <label className="font-semibold text-xs text-slate-700 block mb-1">Fecha de nacimiento *</label>
               <input
                 type="date"
                 value={birthDate}
@@ -207,12 +245,13 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
               />
             </div>
             <div>
-              <label className="font-semibold text-xs text-slate-700 block mb-1">Peso inicial (kg)</label>
+              <label className="font-semibold text-xs text-slate-700 block mb-1">Peso inicial (kg, opcional)</label>
               <input
                 type="number"
                 inputMode="decimal"
                 value={weightKg}
-                onChange={(e) => setWeightKg(Number(e.target.value))}
+                onChange={(e) => setWeightKg(e.target.value)}
+                placeholder="Sin pesar, déjalo vacío"
                 min={0}
                 step={0.1}
                 className="w-full bg-white border border-slate-300 rounded-xl p-2.5 outline-none text-slate-900 font-medium text-xs focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 shadow-xs"
@@ -233,7 +272,7 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
                   type="button"
                   onClick={() => {
                     setTutorMode('existing');
-                    if (existingTutores[0]) handleSelectExistingTutor(existingTutores[0].ownerName);
+                    setSelectedTutorKey('');
                   }}
                   className={`px-3.5 py-2 min-h-[44px] rounded-lg transition-all cursor-pointer flex items-center justify-center ${
                     tutorMode === 'existing'
@@ -264,16 +303,22 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
             {tutorMode === 'existing' ? (
               <div className="flex flex-col gap-2">
                 <select
-                  value={selectedTutorName}
+                  value={selectedTutorKey}
                   onChange={(e) => handleSelectExistingTutor(e.target.value)}
                   className="w-full bg-white border border-slate-300 rounded-xl p-2.5 outline-none text-slate-900 font-semibold text-xs focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 shadow-xs cursor-pointer"
                 >
-                  {existingTutores.map(t => (
-                    <option key={t.ownerName} value={t.ownerName}>
+                  <option value="">Selecciona un tutor…</option>
+                  {tutoresReales.map(t => (
+                    <option key={t.ownerId || t.ownerName} value={t.ownerId?.trim() || t.ownerName}>
                       {t.ownerName} {t.ownerPhone ? `(${t.ownerPhone})` : ''}
                     </option>
                   ))}
                 </select>
+                {tutoresReales.length === 0 && (
+                  <p className="text-xs text-slate-500 font-medium">
+                    Todavía no hay tutores registrados: crea el tutor en esta alta con «Crear nuevo».
+                  </p>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-md bg-purple-50/40 p-md rounded-xl border border-purple-100">
@@ -289,7 +334,7 @@ export const NewPatientModal: React.FC<NewPatientModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-xs text-slate-700 block mb-1">Teléfono / WhatsApp</label>
+                  <label className="font-semibold text-xs text-slate-700 block mb-1">Teléfono / WhatsApp (opcional)</label>
                   <input
                     type="tel"
                     inputMode="tel"
