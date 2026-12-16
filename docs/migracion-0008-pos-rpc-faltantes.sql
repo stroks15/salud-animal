@@ -1,7 +1,9 @@
 -- ============================================================================
 -- MIGRACIÓN 0008 · POS: RPC faltantes y endurecimiento — PROPUESTA, SIN APLICAR
 -- Clínica Veterinaria Salud Animal · repo stroks15/salud-animal
--- Proyecto Supabase REACT: "nextli". Requiere la migración 0005 aplicada.
+-- Proyecto Supabase REACT: "nextli". Requiere las migraciones 0005, 0006
+-- y 0007 aplicadas (0006/0007 ya están en producción; validado contra la
+-- rama del PR #7 en el commit 6b6a615).
 --
 -- POR QUÉ EXISTE (auditoría 2026-12-15):
 --   La migración 0005 dejó cargos/pagos/descuentos/movimientos/cortes/
@@ -25,7 +27,17 @@
 --   * rol_actual() lee SOLO app_metadata.role (user_metadata lo puede
 --     editar el propio usuario; no sirve para permisos). Antes de
 --     aplicar, verificar que cada usuario de la clínica tenga su rol en
---     app_metadata (admin/administrador/master/veterinario/recepcion).
+--     app_metadata (maestro/admin/administrador/master/veterinario/
+--     recepcion/staff, los mismos que acepta salud_animal_es_personal()
+--     de la 0006; sin 'maestro' la cuenta maestra quedaba fuera de caja).
+--   * La 0006 (§11) borró TODAS las políticas previas de las tablas
+--     salud_animal_* y creó sa_personal_insert/update + sa_admin_delete
+--     en todas, incluidas las del POS: sin el §8 de esta migración el
+--     INSERT/UPDATE directo seguiría abierto y la RPC no sería la única
+--     vía. El §8 retira esas políticas en las tablas que se escriben por
+--     RPC y restaura la escritura solo-admin de conceptos/medicamentos/
+--     perfiles y la lectura solo-admin de auditoría/borrado/respaldos
+--     (diseño de la 0005 que el bucle genérico de la 0006 aflojó).
 --   * Helper salud_animal_pos_exigir_rol_pos(): todas las RPC de negocio
 --     exigen sesión Auth con rol de clínica.
 --   * RPC nuevas: crear_cuenta, agregar_cargo, reversar_cargo.
@@ -44,10 +56,13 @@
 --     directo de cuentas/turnos/cambios para que la única vía de
 --     escritura sea la RPC (el frontend ya llama RPC).
 --
--- ORDEN: aplicar en UNA transacción en el SQL Editor de "nextli",
--- DESPUÉS de desplegar el frontend que llama estas RPC. Verificación
--- al final (§9, comentada).
+-- ORDEN: aplicar en UNA transacción en el SQL Editor de "nextli"
+-- (el archivo ya trae BEGIN/COMMIT), DESPUÉS de desplegar el frontend
+-- que llama estas RPC y de verificar los roles en app_metadata.
+-- Verificación al final (§9, comentada).
 -- ============================================================================
+
+begin;
 
 -- ============================================================================
 -- 1. Rol solo desde app_metadata + helper de exigencia de rol
@@ -56,9 +71,26 @@
 create or replace function public.salud_animal_pos_rol_actual()
 returns text
 language sql stable security definer
+set search_path = public, extensions, pg_temp
 as $$
-  select lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', ''));
+  select lower(btrim(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')));
 $$;
+
+-- La 0005 no incluía 'maestro' (el rol real de la cuenta maestra según
+-- la 0006/0007 y el frontend del PR #7): sin esto, es_admin/es_master
+-- dejaban fuera al maestro de conceptos, auditoría y reportes.
+create or replace function public.salud_animal_pos_es_master()
+returns boolean
+language sql stable security definer
+set search_path = public, extensions, pg_temp
+as $$ select public.salud_animal_pos_rol_actual() in ('maestro', 'master'); $$;
+
+create or replace function public.salud_animal_pos_es_admin()
+returns boolean
+language sql stable security definer
+set search_path = public, extensions, pg_temp
+as $$ select public.salud_animal_pos_rol_actual()
+       in ('maestro', 'admin', 'administrador', 'master'); $$;
 
 comment on function public.salud_animal_pos_rol_actual() is
   'Rol del usuario autenticado según app_metadata.role (migración 0008: ya no se acepta user_metadata, que el propio usuario puede editar). Sin sesión o sin rol devuelve ''''.';
@@ -70,7 +102,8 @@ as $$
 declare
   v_rol text := public.salud_animal_pos_rol_actual();
 begin
-  if v_rol not in ('admin', 'administrador', 'master', 'veterinario', 'recepcion') then
+  if v_rol not in ('maestro', 'admin', 'administrador', 'master',
+                   'veterinario', 'recepcion', 'staff') then
     raise exception 'Se requiere sesión de Supabase Auth con rol de clínica para operar la caja'
       using errcode = '42501';
   end if;
@@ -96,6 +129,7 @@ create unique index if not exists idx_pos_reversa_unica_por_cargo
 create or replace function public.salud_animal_pos_trg_recalcular_cuenta()
 returns trigger
 language plpgsql
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_cuenta_id varchar(50);
@@ -136,6 +170,7 @@ create or replace function public.salud_animal_pos_crear_cuenta(
 )
 returns jsonb
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_folio text;
@@ -160,6 +195,7 @@ create or replace function public.salud_animal_pos_agregar_cargo(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_estado text;
@@ -204,6 +240,7 @@ create or replace function public.salud_animal_pos_reversar_cargo(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_estado text;
@@ -263,6 +300,7 @@ create or replace function public.salud_animal_pos_cerrar_turno_ciego(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_fondo numeric(12,2);
@@ -322,6 +360,7 @@ create or replace function public.salud_animal_pos_solicitar_cambio_turno(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 begin
   perform public.salud_animal_pos_exigir_rol_pos();
@@ -349,6 +388,7 @@ create or replace function public.salud_animal_pos_resolver_cambio_turno(
 )
 returns void
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_cambio record;
@@ -412,6 +452,7 @@ create or replace function public.salud_animal_pos_abrir_turno(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 begin
   perform public.salud_animal_pos_exigir_rol_pos();
@@ -434,6 +475,7 @@ create or replace function public.salud_animal_pos_registrar_pago(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_estado text;
@@ -449,6 +491,18 @@ begin
   end if;
   if p_metodo = 'transferencia' and (p_referencia is null or btrim(p_referencia) = '') then
     raise exception 'La transferencia requiere una referencia';
+  end if;
+  if coalesce(p_monto, 0) <= 0 then
+    raise exception 'El monto del pago debe ser mayor a cero';
+  end if;
+  -- Un pago a un turno ya cerrado no entraría en ningún corte: se rechaza.
+  -- (turno nulo se sigue permitiendo: el frontend lo manda así cuando no
+  -- hay turno abierto y el pago queda fuera del corte, como en la 0005.)
+  if p_turno_caja_id is not null and not exists (
+    select 1 from public.salud_animal_pos_turnos_caja
+    where id = p_turno_caja_id and estado = 'abierto'
+  ) then
+    raise exception 'No se pueden registrar pagos en un turno cerrado o inexistente';
   end if;
   insert into public.salud_animal_pos_pagos_cuenta
     (id, cuenta_id, turno_caja_id, metodo, monto, ultimos_4, referencia, creado_por)
@@ -467,6 +521,7 @@ create or replace function public.salud_animal_pos_aplicar_descuento(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_estado text;
@@ -502,6 +557,7 @@ create or replace function public.salud_animal_pos_cancelar_cuenta(
 )
 returns void
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_estado text;
@@ -534,6 +590,7 @@ create or replace function public.salud_animal_pos_borrar_y_cerrar(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_monto numeric(12,2);
@@ -566,6 +623,7 @@ create or replace function public.salud_animal_pos_retirar_dinero(
 )
 returns varchar(50)
 language plpgsql security definer
+set search_path = public, extensions, pg_temp
 as $$
 declare
   v_estado text;
@@ -606,64 +664,233 @@ begin
 end;
 $$;
 
+-- Nombre + cédula del veterinario (receta): la 0005 la dejó sin chequeo
+-- de rol; cualquier authenticated (incluso sin rol de clínica) podía
+-- llamarla. Se redefine exigiendo el mismo rol que el resto del POS.
+create or replace function public.salud_animal_pos_veterinario_de_consulta(p_consulta_id uuid)
+returns table (nombre text, cedula text, titulo text)
+language plpgsql stable security definer
+set search_path = public, extensions, pg_temp
+as $$
+begin
+  perform public.salud_animal_pos_exigir_rol_pos();
+  return query
+  select
+    case
+      when coalesce(c.veterinario_nombre, p.nombre_mostrar) is null then null
+      else coalesce(p.titulo, 'MVZ.') || ' ' || coalesce(c.veterinario_nombre, p.nombre_mostrar)
+    end,
+    coalesce(c.veterinario_cedula, p.cedula_profesional),
+    coalesce(p.titulo, 'MVZ.')
+  from public.salud_animal_consultas_clinicas c
+  left join public.salud_animal_pos_perfiles_trabajador p
+    on p.user_key = c.veterinario_user_key
+  where c.id = p_consulta_id;
+end;
+$$;
+
 -- ============================================================================
 -- 7. Permisos de ejecución: solo authenticated (nunca anon/PUBLIC).
 --    Sin esto, la anon key podría llamar las RPC SECURITY DEFINER por
---    PostgREST saltándose la RLS. Los helpers de rol quedan como están
---    porque las políticas RLS los evalúan también para anon.
+--    PostgREST saltándose la RLS. También se otorga a service_role, como
+--    hizo el bucle de funciones de la 0006 con las RPC ya existentes
+--    (CREATE OR REPLACE conserva la ACL previa; las nuevas nacían sin él).
+--    Los helpers de rol se revocan igual: las políticas que los usan son
+--    TO authenticated, anon no los necesita.
 -- ============================================================================
 
 revoke execute on function public.salud_animal_pos_exigir_rol_pos() from public, anon;
-grant execute on function public.salud_animal_pos_exigir_rol_pos() to authenticated;
+grant execute on function public.salud_animal_pos_exigir_rol_pos() to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_crear_cuenta(varchar, uuid, uuid, uuid, text) from public, anon;
-grant execute on function public.salud_animal_pos_crear_cuenta(varchar, uuid, uuid, uuid, text) to authenticated;
+grant execute on function public.salud_animal_pos_crear_cuenta(varchar, uuid, uuid, uuid, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_agregar_cargo(varchar, varchar, varchar, text, numeric, numeric, text, text) from public, anon;
-grant execute on function public.salud_animal_pos_agregar_cargo(varchar, varchar, varchar, text, numeric, numeric, text, text) to authenticated;
+grant execute on function public.salud_animal_pos_agregar_cargo(varchar, varchar, varchar, text, numeric, numeric, text, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_reversar_cargo(varchar, varchar, varchar, text, text) from public, anon;
-grant execute on function public.salud_animal_pos_reversar_cargo(varchar, varchar, varchar, text, text) to authenticated;
+grant execute on function public.salud_animal_pos_reversar_cargo(varchar, varchar, varchar, text, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_abrir_turno(varchar, text, text, numeric) from public, anon;
-grant execute on function public.salud_animal_pos_abrir_turno(varchar, text, text, numeric) to authenticated;
+grant execute on function public.salud_animal_pos_abrir_turno(varchar, text, text, numeric) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_cerrar_turno_ciego(varchar, varchar, numeric, text) from public, anon;
-grant execute on function public.salud_animal_pos_cerrar_turno_ciego(varchar, varchar, numeric, text) to authenticated;
+grant execute on function public.salud_animal_pos_cerrar_turno_ciego(varchar, varchar, numeric, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_registrar_pago(varchar, varchar, varchar, text, numeric, text, text, text) from public, anon;
-grant execute on function public.salud_animal_pos_registrar_pago(varchar, varchar, varchar, text, numeric, text, text, text) to authenticated;
+grant execute on function public.salud_animal_pos_registrar_pago(varchar, varchar, varchar, text, numeric, text, text, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_aplicar_descuento(varchar, varchar, text, numeric, text, text) from public, anon;
-grant execute on function public.salud_animal_pos_aplicar_descuento(varchar, varchar, text, numeric, text, text) to authenticated;
+grant execute on function public.salud_animal_pos_aplicar_descuento(varchar, varchar, text, numeric, text, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_cancelar_cuenta(varchar, text, text) from public, anon;
-grant execute on function public.salud_animal_pos_cancelar_cuenta(varchar, text, text) to authenticated;
+grant execute on function public.salud_animal_pos_cancelar_cuenta(varchar, text, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_borrar_y_cerrar(varchar, varchar, text, text, jsonb) from public, anon;
-grant execute on function public.salud_animal_pos_borrar_y_cerrar(varchar, varchar, text, text, jsonb) to authenticated;
+grant execute on function public.salud_animal_pos_borrar_y_cerrar(varchar, varchar, text, text, jsonb) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_solicitar_cambio_turno(varchar, varchar, text) from public, anon;
-grant execute on function public.salud_animal_pos_solicitar_cambio_turno(varchar, varchar, text) to authenticated;
+grant execute on function public.salud_animal_pos_solicitar_cambio_turno(varchar, varchar, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_resolver_cambio_turno(varchar, boolean, text, text) from public, anon;
-grant execute on function public.salud_animal_pos_resolver_cambio_turno(varchar, boolean, text, text) to authenticated;
+grant execute on function public.salud_animal_pos_resolver_cambio_turno(varchar, boolean, text, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_retirar_dinero(varchar, varchar, numeric, text, text, text) from public, anon;
-grant execute on function public.salud_animal_pos_retirar_dinero(varchar, varchar, numeric, text, text, text) to authenticated;
+grant execute on function public.salud_animal_pos_retirar_dinero(varchar, varchar, numeric, text, text, text) to authenticated, service_role;
 
 revoke execute on function public.salud_animal_pos_veterinario_de_consulta(uuid) from public, anon;
-grant execute on function public.salud_animal_pos_veterinario_de_consulta(uuid) to authenticated;
+grant execute on function public.salud_animal_pos_veterinario_de_consulta(uuid) to authenticated, service_role;
+
+-- Helpers de rol (las políticas del §8 evalúan es_admin como el usuario
+-- que consulta: authenticated necesita EXECUTE; anon/PUBLIC no).
+revoke execute on function public.salud_animal_pos_rol_actual() from public, anon;
+grant execute on function public.salud_animal_pos_rol_actual() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_es_master() from public, anon;
+grant execute on function public.salud_animal_pos_es_master() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_es_admin() from public, anon;
+grant execute on function public.salud_animal_pos_es_admin() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_es_rol(text[]) from public, anon;
+grant execute on function public.salud_animal_pos_es_rol(text[]) to authenticated, service_role;
+
+-- Resto de funciones pos_* de la 0005 (folio, hora y triggers): la 0006
+-- ya les revocó anon/PUBLIC con su bucle, pero se repite aquí para que
+-- la 0008 no dependa de ese bucle. Los triggers no se invocan directo;
+-- authenticated conserva EXECUTE por el default de folio al insertar.
+revoke execute on function public.salud_animal_pos_generar_folio_cuenta() from public, anon;
+grant execute on function public.salud_animal_pos_generar_folio_cuenta() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_hora_clinica(timestamptz) from public, anon;
+grant execute on function public.salud_animal_pos_hora_clinica(timestamptz) to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_trg_bloquear_modificacion() from public, anon;
+grant execute on function public.salud_animal_pos_trg_bloquear_modificacion() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_trg_auditoria_hash() from public, anon;
+grant execute on function public.salud_animal_pos_trg_auditoria_hash() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_trg_recalcular_cuenta() from public, anon;
+grant execute on function public.salud_animal_pos_trg_recalcular_cuenta() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_trg_pago_no_excede_saldo() from public, anon;
+grant execute on function public.salud_animal_pos_trg_pago_no_excede_saldo() to authenticated, service_role;
+
+revoke execute on function public.salud_animal_pos_trg_anti_solapamiento_cita() from public, anon;
+grant execute on function public.salud_animal_pos_trg_anti_solapamiento_cita() to authenticated, service_role;
 
 -- ============================================================================
--- 8. Cerrar el INSERT directo: la única vía de escritura es la RPC.
---    (Las RPC SECURITY DEFINER escriben como dueño y no necesitan
---    estas políticas; las lecturas SELECT se quedan como en la 0005.)
+-- 8. Cerrar la escritura directa: la única vía es la RPC.
+--    OJO con la 0006 ya aplicada: su §11 borró las políticas pos_* de la
+--    0005 y creó sa_personal_insert / sa_personal_update /
+--    sa_admin_delete en TODAS las tablas salud_animal_*, así que borrar
+--    solo pos_cuentas_insertar etc. no cerraba nada. Aquí se retiran las
+--    sa_* de escritura en las tablas que se escriben por RPC (las RPC
+--    SECURITY DEFINER escriben como dueño y no necesitan políticas; la
+--    lectura sa_personal_select se queda). Conceptos/medicamentos/
+--    perfiles se siguen escribiendo directo desde la página, pero solo
+--    admin/maestro (diseño 0005). Auditoría, registros de borrado y
+--    respaldos vuelven a lectura solo-admin (la 0006 los dejó legibles
+--    y escribibles por todo el personal).
 -- ============================================================================
 
+-- Tablas de negocio POS: sin INSERT/UPDATE/DELETE directo.
+drop policy if exists sa_personal_insert on public.salud_animal_pos_cuentas;
+drop policy if exists sa_personal_update on public.salud_animal_pos_cuentas;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_cuentas;
 drop policy if exists pos_cuentas_insertar on public.salud_animal_pos_cuentas;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_cargos_cuenta;
+drop policy if exists sa_personal_update on public.salud_animal_pos_cargos_cuenta;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_cargos_cuenta;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_pagos_cuenta;
+drop policy if exists sa_personal_update on public.salud_animal_pos_pagos_cuenta;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_pagos_cuenta;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_descuentos_cuenta;
+drop policy if exists sa_personal_update on public.salud_animal_pos_descuentos_cuenta;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_descuentos_cuenta;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_movimientos_cuenta;
+drop policy if exists sa_personal_update on public.salud_animal_pos_movimientos_cuenta;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_movimientos_cuenta;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_turnos_caja;
+drop policy if exists sa_personal_update on public.salud_animal_pos_turnos_caja;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_turnos_caja;
 drop policy if exists pos_turnos_insertar on public.salud_animal_pos_turnos_caja;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_cortes_caja;
+drop policy if exists sa_personal_update on public.salud_animal_pos_cortes_caja;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_cortes_caja;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_retiros_caja;
+drop policy if exists sa_personal_update on public.salud_animal_pos_retiros_caja;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_retiros_caja;
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_cambios_turno;
+drop policy if exists sa_personal_update on public.salud_animal_pos_cambios_turno;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_cambios_turno;
 drop policy if exists pos_cambios_insertar on public.salud_animal_pos_cambios_turno;
+
+-- Catálogos que la página sí escribe directo: solo admin/maestro.
+drop policy if exists sa_personal_insert on public.salud_animal_pos_conceptos;
+drop policy if exists sa_personal_update on public.salud_animal_pos_conceptos;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_conceptos;
+drop policy if exists pos_conceptos_escribir on public.salud_animal_pos_conceptos;
+create policy pos_conceptos_escribir on public.salud_animal_pos_conceptos
+  for all to authenticated
+  using (public.salud_animal_pos_es_admin())
+  with check (public.salud_animal_pos_es_admin());
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_medicamentos;
+drop policy if exists sa_personal_update on public.salud_animal_pos_medicamentos;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_medicamentos;
+drop policy if exists pos_medicamentos_escribir on public.salud_animal_pos_medicamentos;
+create policy pos_medicamentos_escribir on public.salud_animal_pos_medicamentos
+  for all to authenticated
+  using (public.salud_animal_pos_es_admin())
+  with check (public.salud_animal_pos_es_admin());
+
+drop policy if exists sa_personal_insert on public.salud_animal_pos_perfiles_trabajador;
+drop policy if exists sa_personal_update on public.salud_animal_pos_perfiles_trabajador;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_perfiles_trabajador;
+drop policy if exists pos_perfiles_escribir on public.salud_animal_pos_perfiles_trabajador;
+create policy pos_perfiles_escribir on public.salud_animal_pos_perfiles_trabajador
+  for all to authenticated
+  using (public.salud_animal_pos_es_admin())
+  with check (public.salud_animal_pos_es_admin());
+
+-- Auditoría / borrado / respaldos: lectura solo admin/maestro, sin
+-- escritura directa (borrado se escribe por RPC; auditoría y respaldos
+-- por triggers/service_role).
+drop policy if exists sa_personal_select on public.salud_animal_pos_auditoria_eventos;
+drop policy if exists sa_personal_insert on public.salud_animal_pos_auditoria_eventos;
+drop policy if exists sa_personal_update on public.salud_animal_pos_auditoria_eventos;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_auditoria_eventos;
+drop policy if exists pos_auditoria_ver on public.salud_animal_pos_auditoria_eventos;
+create policy pos_auditoria_ver on public.salud_animal_pos_auditoria_eventos
+  for select to authenticated using (public.salud_animal_pos_es_admin());
+
+drop policy if exists sa_personal_select on public.salud_animal_pos_registros_borrado;
+drop policy if exists sa_personal_insert on public.salud_animal_pos_registros_borrado;
+drop policy if exists sa_personal_update on public.salud_animal_pos_registros_borrado;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_registros_borrado;
+drop policy if exists pos_borrado_ver on public.salud_animal_pos_registros_borrado;
+create policy pos_borrado_ver on public.salud_animal_pos_registros_borrado
+  for select to authenticated using (public.salud_animal_pos_es_admin());
+
+drop policy if exists sa_personal_select on public.salud_animal_pos_respaldos;
+drop policy if exists sa_personal_insert on public.salud_animal_pos_respaldos;
+drop policy if exists sa_personal_update on public.salud_animal_pos_respaldos;
+drop policy if exists sa_admin_delete on public.salud_animal_pos_respaldos;
+drop policy if exists pos_respaldos_ver on public.salud_animal_pos_respaldos;
+create policy pos_respaldos_ver on public.salud_animal_pos_respaldos
+  for select to authenticated using (public.salud_animal_pos_es_admin());
+
+commit;
 
 -- ============================================================================
 -- 9. Verificación (correr después de aplicar, con sesión de clínica)
@@ -677,6 +904,11 @@ drop policy if exists pos_cambios_insertar on public.salud_animal_pos_cambios_tu
 -- -- cargo_id existe en movimientos:
 -- SELECT column_name FROM information_schema.columns
 -- WHERE table_name = 'salud_animal_pos_movimientos_cuenta' AND column_name = 'cargo_id';
--- -- Ya no hay políticas de INSERT directo en cuentas/turnos/cambios:
+-- -- Sin políticas de escritura directa en tablas de negocio POS (solo
+-- -- SELECT sa_personal_select; conceptos/medicamentos/perfiles con
+-- -- pos_*_escribir admin; auditoría/borrado/respaldos pos_*_ver admin):
 -- SELECT tablename, policyname, cmd FROM pg_policies
 -- WHERE tablename LIKE 'salud_animal_pos_%' ORDER BY tablename, policyname;
+-- -- Con sesión de cada rol (maestro/admin/recepcion/veterinario):
+-- SELECT public.salud_animal_pos_rol_actual(),
+--        public.salud_animal_pos_exigir_rol_pos();
