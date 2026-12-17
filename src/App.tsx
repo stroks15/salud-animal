@@ -233,8 +233,9 @@ export const App: React.FC = () => {
     return () => { cancelled = true; };
   }, []);
   // Origen de los datos en pantalla, para el aviso permanente:
-  // 'cargando' | 'ok' (todo real) | 'parcial' (alguna tabla vacía o
-  // ilegible) | 'sin-conexion' (sin Supabase o sin sesión Auth).
+  // 'cargando' | 'ok' (todo real, incluidas tablas vacías) | 'parcial'
+  // (alguna lectura falló: fetch null) | 'sin-conexion' (sin Supabase
+  // o sin sesión Auth).
   const [estadoCarga, setEstadoCarga] = useState<'cargando' | 'ok' | 'parcial' | 'sin-conexion'>('cargando');
   // Colecciones que todavía muestran datos de ejemplo (solo en demo).
   const [coleccionesEjemplo, setColeccionesEjemplo] = useState<string[]>(
@@ -582,9 +583,10 @@ export const App: React.FC = () => {
         fetchReceiptsFromSupabase(), fetchSupplierQuotesFromSupabase()
       ]);
       const resultados = [dbPatients, dbBills, dbExpenses, dbProducts, dbPayments, dbVaccines, dbDoses, dbServices, dbNotes, dbMedApps, dbGroomApps, dbReceipts, dbQuotes];
-      // Estado de carga de main (PR #9): cada fetch devuelve null si la
-      // tabla está vacía o la lectura falló. Dato real reemplaza al de
-      // ejemplo; sin dato, la colección queda marcada para el aviso.
+      // Cada fetch devuelve [] si la tabla está vacía (lectura exitosa,
+      // dato real) y null solo si la lectura falló. Colección real
+      // —aunque vacía— reemplaza a la de ejemplo sin aviso; solo null
+      // marca parcial/error de sincronización.
       const colecciones: Array<[string, unknown[] | null]> = [
         ['pacientes', dbPatients],
         ['facturas de proveedores', dbBills],
@@ -602,13 +604,13 @@ export const App: React.FC = () => {
       ];
       const sinDatos: string[] = [];
       for (const [coleccion, datos] of colecciones) {
-        if (datos && datos.length > 0) marcarColeccionReal(coleccion);
+        if (datos !== null) marcarColeccionReal(coleccion);
         else sinDatos.push(coleccion);
       }
       setEstadoCarga(sinDatos.length > 0 ? 'parcial' : 'ok');
       if (motivo === 'inicial' && sinDatos.length > 0 && !MODO_DEMO_EXPLICITO) {
         avisar.info(
-          'Algunas secciones no trajeron datos reales (tabla vacía o sin conexión): ' +
+          'Algunas secciones no se pudieron leer de la base de datos: ' +
           sinDatos.join(', ') +
           '. Se muestran vacías, sin datos de ejemplo.'
         );
@@ -1967,7 +1969,7 @@ export const App: React.FC = () => {
       <span>
         {estadoCarga === 'sin-conexion'
           ? 'Sin conexión con los datos reales: se muestran estados vacíos, sin datos de ejemplo. Verifica tu conexión y vuelve a entrar antes de guardar.'
-          : 'Algunas secciones no trajeron datos reales (tabla vacía o sin conexión) y se muestran vacías, sin datos de ejemplo. Verifica tu conexión antes de guardar.'}
+          : 'Algunas secciones no se pudieron leer de la base de datos y se muestran vacías, sin datos de ejemplo. Verifica tu conexión antes de guardar.'}
       </span>
       <button
         type="button"

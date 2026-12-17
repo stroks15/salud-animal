@@ -356,12 +356,14 @@ export function mapRowToSupplierPayment(row: any): SupplierPayment {
 
 // =============================================================================
 // DATABASE DATA FETCHING AND SYNC (Schema: public)
-// =============================================================================
+// Semántica de lectura de colecciones: [] = lectura exitosa de tabla
+// vacía (dato real, sin aviso); null = error real de lectura/conexión.
+// ==============================================================================
 
 export async function fetchPatientsFromSupabase(): Promise<Patient[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_pacientes').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     const pacientes = data.map(mapRowToPatient);
     // Semilla de la caché de firmas: lo que ya está en la base no se
     // reescribe al editar a otro paciente (ver updatePatientInSupabase).
@@ -375,7 +377,7 @@ export async function fetchPatientsFromSupabase(): Promise<Patient[] | null> {
 export async function fetchSupplierBillsFromSupabase(): Promise<SupplierBill[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_facturas_proveedores').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToSupplierBill);
   } catch {
     return null;
@@ -385,7 +387,7 @@ export async function fetchSupplierBillsFromSupabase(): Promise<SupplierBill[] |
 export async function fetchExpensesFromSupabase(): Promise<ExpenseRecord[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_gastos').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToExpenseRecord);
   } catch {
     return null;
@@ -395,7 +397,7 @@ export async function fetchExpensesFromSupabase(): Promise<ExpenseRecord[] | nul
 export async function fetchProductsFromSupabase(): Promise<Product[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_productos').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToProduct);
   } catch {
     return null;
@@ -405,7 +407,7 @@ export async function fetchProductsFromSupabase(): Promise<Product[] | null> {
 export async function fetchClinicalNotesFromSupabase(): Promise<ClinicalNote[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_consultas_clinicas').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToClinicalNote);
   } catch {
     return null;
@@ -425,7 +427,7 @@ export async function fetchMedicalAppointmentsFromSupabase(): Promise<MedicalApp
 export async function fetchGroomingAppointmentsFromSupabase(): Promise<GroomingAppointment[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_turnos_peluqueria').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToGroomingAppointment);
   } catch {
     return null;
@@ -437,10 +439,10 @@ export async function fetchReceiptsFromSupabase(): Promise<BillReceipt[] | null>
     const { data, error } = await supabase.from('salud_animal_vw_recibos').select('*');
     if (error) {
       const { data: rawData, error: rawError } = await supabase.from('salud_animal_recibos').select('*');
-      if (rawError || !rawData || rawData.length === 0) return null;
+      if (rawError || !rawData) return null;
       return rawData.map(mapRowToBillReceipt);
     }
-    if (!data || data.length === 0) return null;
+    if (!data) return null;
     return data.map(mapRowToBillReceipt);
   } catch {
     return null;
@@ -450,7 +452,7 @@ export async function fetchReceiptsFromSupabase(): Promise<BillReceipt[] | null>
 export async function fetchVaccineCatalogFromSupabase(): Promise<VaccineCatalogItem[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vacunas_catalogo').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToVaccineCatalogItem);
   } catch {
     return null;
@@ -460,7 +462,7 @@ export async function fetchVaccineCatalogFromSupabase(): Promise<VaccineCatalogI
 export async function fetchServicesCatalogFromSupabase(): Promise<ServiceCatalogItem[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_catalogo_servicios').select('*');
-    if (error || !data || data.length === 0) return null;
+    if (error || !data) return null;
     return data.map(mapRowToServiceCatalogItem);
   } catch {
     return null;
@@ -472,10 +474,10 @@ export async function fetchVaccineDosesFromSupabase(): Promise<VaccineDosis[] | 
     const { data, error } = await supabase.from('salud_animal_vw_dosis_vacunas').select('*');
     if (error) {
       const { data: rawData, error: rawError } = await supabase.from('salud_animal_dosis_vacunas').select('*');
-      if (rawError || !rawData || rawData.length === 0) return null;
+      if (rawError || !rawData) return null;
       return rawData.map(mapRowToVaccineDosis);
     }
-    if (!data || data.length === 0) return null;
+    if (!data) return null;
     return data.map(mapRowToVaccineDosis);
   } catch {
     return null;
@@ -487,10 +489,10 @@ export async function fetchSupplierQuotesFromSupabase(): Promise<SupplierQuote[]
     const { data, error } = await supabase.from('salud_animal_vw_presupuestos_proveedores').select('*');
     if (error) {
       const { data: rawData, error: rawError } = await supabase.from('salud_animal_presupuestos_proveedores').select('*');
-      if (rawError || !rawData || rawData.length === 0) return null;
+      if (rawError || !rawData) return null;
       return rawData.map(mapRowToSupplierQuote);
     }
-    if (!data || data.length === 0) return null;
+    if (!data) return null;
     return data.map(mapRowToSupplierQuote);
   } catch {
     return null;
@@ -1783,22 +1785,23 @@ export async function insertReceiptToSupabase(receipt: BillReceipt): Promise<Syn
   }
 }
 
-export async function fetchSupplierPaymentsFromSupabase(): Promise<SupplierPayment[]> {
+export async function fetchSupplierPaymentsFromSupabase(): Promise<SupplierPayment[] | null> {
   try {
     const { data, error } = await supabase.from('salud_animal_vw_pagos_proveedores').select('*');
     if (error) {
       console.warn('Cannot fetch supplier payments from DB view, trying physical table:', error);
       const { data: raw, error: rawErr } = await supabase.from('salud_animal_pagos_proveedores').select('*');
-      if (rawErr) {
+      if (rawErr || !raw) {
         console.error('Error fetching supplier payments:', rawErr);
-        return [];
+        return null;
       }
       return (raw || []).map(mapRowToSupplierPayment);
     }
-    return (data || []).map(mapRowToSupplierPayment);
+    if (!data) return null;
+    return data.map(mapRowToSupplierPayment);
   } catch (err) {
     console.error('Exception fetching supplier payments:', err);
-    return [];
+    return null;
   }
 }
 
