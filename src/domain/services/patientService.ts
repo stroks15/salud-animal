@@ -201,6 +201,37 @@ export function shouldAutoTriggerPdfOnSave(
   return Boolean(prescriptionText && prescriptionText.trim().length > 0);
 }
 
+export interface RecetaAtencionRapida {
+  /** True solo si se pidió receta y hay indicaciones capturadas. */
+  generarPdf: boolean;
+  /** Observaciones/síntomas/diagnóstico preliminar tal como se capturaron. */
+  sintomas?: string;
+  /** Indicaciones de la receta; undefined si no se pidió o quedó vacía. */
+  prescriptionText?: string;
+}
+
+/**
+ * Prepara la receta de «Registrar atención rápida»: al guardar con
+ * «Generar receta» activo e indicaciones capturadas, el PDF oficial se
+ * genera solo. Lo no capturado queda undefined (en blanco en el PDF),
+ * nunca se inventa un dato.
+ */
+export function prepararRecetaAtencionRapida(datos: {
+  mostrarReceta: boolean;
+  observaciones: string;
+  indicaciones: string;
+}): RecetaAtencionRapida {
+  const sintomas = datos.observaciones.trim() || undefined;
+  const prescriptionText = datos.mostrarReceta
+    ? datos.indicaciones.trim() || undefined
+    : undefined;
+  return {
+    generarPdf: shouldAutoTriggerPdfOnSave(datos.mostrarReceta, datos.indicaciones),
+    sintomas,
+    prescriptionText,
+  };
+}
+
 export function formatConsultationPdfTitle(
   patientName: string, 
   documentType: string = 'Receta'
