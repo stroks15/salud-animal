@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   construirEnlaceWaMe,
-  obtenerEstadoWhatsApp
+  obtenerEstadoWhatsApp,
+  TEXTO_WHATSAPP_WEB_MANUAL,
+  URL_WHATSAPP_WEB
 } from './whatsappEstadoService';
 import {
   clearOutbox,
@@ -103,5 +105,17 @@ describe('bandeja de salida sin WhatsApp automático', () => {
     expect(construirEnlaceWaMe(mensaje.phone, mensaje.message)).toContain(
       'https://wa.me/525579580706?text=Recordatorio'
     );
+  });
+});
+
+describe('botón Abrir WhatsApp Web', () => {
+  it('apunta al WhatsApp Web oficial', () => {
+    expect(URL_WHATSAPP_WEB).toBe('https://web.whatsapp.com/');
+  });
+
+  it('el texto es honesto: manual, la app no lee ni envía sola', () => {
+    expect(TEXTO_WHATSAPP_WEB_MANUAL).toContain('manual');
+    expect(TEXTO_WHATSAPP_WEB_MANUAL).toContain('no lee ni envía sola');
+    expect(TEXTO_WHATSAPP_WEB_MANUAL).not.toMatch(/automático|Evolution|variables/i);
   });
 });
