@@ -78,8 +78,9 @@ export const SearchableSupplierSelect: React.FC<SearchableSupplierSelectProps> =
             onClick={handleClear}
             className="absolute right-2.5 text-slate-400 hover:text-slate-700 p-0.5"
             title="Limpiar proveedor"
+            aria-label="Limpiar proveedor"
           >
-            <span className="material-symbols-outlined text-[16px]">close</span>
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
           </button>
         ) : (
           <span className="material-symbols-outlined absolute right-2.5 text-slate-500 pointer-events-none text-[18px]">

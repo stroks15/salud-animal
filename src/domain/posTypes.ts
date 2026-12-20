@@ -15,19 +15,35 @@
 // - Los montos son MXN (number con 2 decimales).
 // ============================================================================
 
+import {
+  AJUSTES_POR_DEFECTO,
+  UMBRAL_CANCELACIONES_SEMANA_POR_DEFECTO,
+  UMBRAL_DIFERENCIA_CORTE_MXN_POR_DEFECTO,
+  UMBRAL_MONTO_ALTO_MXN_POR_DEFECTO,
+  formatearTelefonoMx
+} from '../config/ajustesClinica';
+
 /** Motivo de cancelación: debe tener MÁS de 15 caracteres. */
 export const MOTIVO_MINIMO_CARACTERES = 15;
 
 /** Umbral de "monto alto" para marcar eventos sospechosos (P7).
  *  PENDIENTE de confirmar por Edgar: valor provisional documentado, no
- *  una decisión. Cambiar aquí cuando responda P7. */
-export const UMBRAL_MONTO_ALTO_MXN = 1000;
+ *  una decisión. El valor vive en la fuente única
+ *  src/config/ajustesClinica.ts; aquí se re-exporta con el nombre de
+ *  siempre para no romper imports ni pruebas. */
+export const UMBRAL_MONTO_ALTO_MXN = UMBRAL_MONTO_ALTO_MXN_POR_DEFECTO;
 
-/** Clínica (mismos datos que src/config/clinic.ts). */
+/** Cancelaciones por semana que marcan a un trabajador (provisional, P7). */
+export const UMBRAL_CANCELACIONES_SEMANA = UMBRAL_CANCELACIONES_SEMANA_POR_DEFECTO;
+
+/** Diferencia de corte que se marca sospechosa (provisional, P7). */
+export const UMBRAL_DIFERENCIA_CORTE_MXN = UMBRAL_DIFERENCIA_CORTE_MXN_POR_DEFECTO;
+
+/** Clínica (desde la fuente única de ajustes; antes duplicaba clinic.ts). */
 export const CLINICA_POS = {
-  nombre: 'Clínica Veterinaria Salud Animal',
-  direccion: 'José Bernardo Couto 226, México segunda sección, 57620 Cdad. Nezahualcóyotl, Méx.',
-  telefono: '55 7958 0706',
+  nombre: AJUSTES_POR_DEFECTO.clinica.nombre,
+  direccion: AJUSTES_POR_DEFECTO.clinica.direccion,
+  telefono: formatearTelefonoMx(AJUSTES_POR_DEFECTO.clinica.telefono),
   veterinarioReferencia: { nombre: 'Efrén Chávez', cedula: '1566897', titulo: 'MVZ.' }
 } as const;
 

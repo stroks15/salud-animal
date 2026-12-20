@@ -11,7 +11,8 @@ export type ActiveModule =
   | 'cobros'
   | 'finanzas'
   | 'usuarios'
-  | 'whatsapp';
+  | 'whatsapp'
+  | 'ajustes';
 
 interface SidebarProps {
   activeModule: ActiveModule;
@@ -56,9 +57,10 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     { id: 'usuarios', label: 'Usuarios', icon: 'group' },
     { id: 'whatsapp', label: 'WhatsApp', icon: 'chat' },
     { id: 'proveedores', label: 'Proveedores', icon: 'local_shipping' },
+    { id: 'ajustes', label: 'Ajustes', icon: 'settings' },
   ];
 
-  const modules = allModules.filter(m => canAccessModule(userRoleType, m.id) && (m.id !== 'usuarios' || isMaster));
+  const modules = allModules.filter(m => canAccessModule(userRoleType, m.id) && (m.id !== 'usuarios' || isMaster) && (m.id !== 'ajustes' || userRoleType === 'Administrador' || isMaster));
 
 
   const handleLogoutClick = () => {

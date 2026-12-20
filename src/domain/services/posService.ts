@@ -21,7 +21,13 @@
 // ============================================================================
 
 import {
+  AJUSTES_POR_DEFECTO,
+  type AjustesAntifraude
+} from '../../config/ajustesClinica';
+import {
   MOTIVO_MINIMO_CARACTERES,
+  UMBRAL_CANCELACIONES_SEMANA,
+  UMBRAL_DIFERENCIA_CORTE_MXN,
   UMBRAL_MONTO_ALTO_MXN,
   type PosCargo,
   type PosCorteCaja,
@@ -709,16 +715,24 @@ export function puedeVerReporteTrabajadores(rol: PosRolUsuario): boolean {
 export function esEventoSospechoso(
   evento: PosEventoTrabajador,
   cancelacionesDelTrabajadorEstaSemana: number,
-  umbralCancelacionesSemana = 3
+  umbralCancelacionesSemana: number = UMBRAL_CANCELACIONES_SEMANA,
+  umbrales: Pick<
+    AjustesAntifraude,
+    'umbralMontoAltoMxn' | 'umbralDiferenciaCorteMxn'
+  > = AJUSTES_POR_DEFECTO.antifraude
 ): boolean {
   if (evento.tipo === 'borrar_y_cerrar') {
-    return evento.monto >= UMBRAL_MONTO_ALTO_MXN;
+    return evento.monto >= (umbrales.umbralMontoAltoMxn ?? UMBRAL_MONTO_ALTO_MXN);
   }
   if (evento.tipo === 'cuenta_cancelada') {
     return cancelacionesDelTrabajadorEstaSemana >= umbralCancelacionesSemana;
   }
   if (evento.tipo === 'corte_con_diferencia') {
-    return evento.diferencia !== 0 && Math.abs(evento.diferencia) >= UMBRAL_MONTO_ALTO_MXN;
+    return (
+      evento.diferencia !== 0 &&
+      Math.abs(evento.diferencia) >=
+        (umbrales.umbralDiferenciaCorteMxn ?? UMBRAL_DIFERENCIA_CORTE_MXN)
+    );
   }
   return false;
 }

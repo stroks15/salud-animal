@@ -1,6 +1,7 @@
 import React from 'react';
 import { ActiveModule } from './Sidebar';
 import { getSubmodulesForModule } from './submodulesConfig';
+import { MenuDesplegable } from '../Common/MenuDesplegable';
 
 export { getSubmodulesForModule };
 
@@ -46,6 +47,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       <button
         key={sub.id}
         onClick={() => setActiveSubmodule(sub.id)}
+        aria-current={isActive ? 'page' : undefined}
         className={`px-3.5 py-2.5 min-h-[44px] rounded-xl transition-all font-label-md text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
           isActive
             ? 'bg-secondary text-on-secondary shadow-md font-semibold'
@@ -63,21 +65,29 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     : syncStatus === 'error' ? 'Error de sincronización'
     : lastSyncAt ? `En línea · ${lastSyncAt}` : 'En línea';
   const syncIndicator = (
-    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-on-primary/90" title="Estado de sincronización en línea">
+    <span className="hidden sm:inline-flex items-center gap-1 text-sm font-semibold text-on-primary/90" title="Estado de sincronización en línea" role="status" aria-label={`Sincronización: ${syncLabel}`}>
       <span className={`w-2 h-2 rounded-full ${syncStatus === 'en-linea' ? 'bg-green-300' : syncStatus === 'sincronizando' ? 'bg-yellow-300 animate-pulse' : 'bg-red-300'}`} />
       {syncLabel}
     </span>
   );
 
+  // Menú de tema con Radix (MenuDesplegable): claro/oscuro con
+  // palomita en el activo. onToggleTheme sigue siendo el único
+  // callback: solo se llama si se elige el tema contrario.
   const themeButton = (
-    <button
-      onClick={onToggleTheme}
-      className="text-on-primary hover:bg-primary dark:hover:bg-white/10 p-2 min-h-[44px] min-w-[44px] rounded-full transition-colors flex items-center justify-center cursor-pointer"
-      title={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-      aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-    >
-      <span className="material-symbols-outlined text-[22px]" aria-hidden="true">{isDark ? 'light_mode' : 'dark_mode'}</span>
-    </button>
+    <MenuDesplegable
+      etiquetaBoton={`Tema de la aplicación: ${isDark ? 'oscuro' : 'claro'}. Cambiar tema`}
+      tituloBoton="Tema de la aplicación"
+      iconoBoton={isDark ? 'light_mode' : 'dark_mode'}
+      claseBoton="text-on-primary hover:bg-primary dark:hover:bg-white/10 p-2 min-h-[44px] min-w-[44px] rounded-full transition-colors flex items-center justify-center cursor-pointer"
+      opciones={[
+        { id: 'light', etiqueta: 'Modo claro', icono: 'light_mode', seleccionado: !isDark },
+        { id: 'dark', etiqueta: 'Modo oscuro', icono: 'dark_mode', seleccionado: isDark },
+      ]}
+      alSeleccionar={(id) => {
+        if ((id === 'dark') !== isDark) onToggleTheme?.();
+      }}
+    />
   );
 
   const notificationsButton = (
@@ -89,7 +99,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     >
       <span className="material-symbols-outlined text-[22px]" aria-hidden="true">notifications</span>
       {lowStockCount > 0 && (
-        <span className="absolute 1.5 top-1.5 right-1.5 bg-error text-on-error text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
+        <span aria-hidden="true" className="absolute top-1.5 right-1.5 bg-error text-on-error text-[11px] font-bold min-w-5 h-5 px-0.5 rounded-full flex items-center justify-center shadow-xs">
           {lowStockCount}
         </span>
       )}
@@ -120,7 +130,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
         {/* Fila 2: Submódulos a todo el ancho, con scroll horizontal fluido y sin cortar texto */}
         {submodules.length > 0 && (
-          <nav className="min-h-12 shrink-0 flex items-center gap-2 px-3 py-1 overflow-x-auto scrollbar-hide border-t border-white/20 whitespace-nowrap">
+          <nav aria-label="Submódulos" className="min-h-12 shrink-0 flex items-center gap-2 px-3 py-1 overflow-x-auto scrollbar-hide border-t border-white/20 whitespace-nowrap">
             {submoduleButtons}
           </nav>
         )}
@@ -140,7 +150,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       </div>
 
       {/* Top Header Submodules Bar (Separado con línea blanca del logo) */}
-      <nav className="flex items-center gap-xs px-md overflow-x-auto scrollbar-hide flex-1 min-w-0">
+      <nav aria-label="Submódulos" className="flex items-center gap-xs px-md overflow-x-auto scrollbar-hide flex-1 min-w-0">
         {submoduleButtons}
       </nav>
 

@@ -8,7 +8,7 @@ export type UserRoleType = 'Administrador' | 'Veterinario' | 'Recepcion';
 // - Luis (Recepción): pacientes, peluquería, inventario, cobros, finanzas,
 //   WhatsApp y proveedores (registra cobros, gastos y pagos).
 const ROLE_MODULE_PERMISSIONS: Record<UserRoleType, ActiveModule[]> = {
-  Administrador: ['pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'usuarios', 'whatsapp', 'proveedores'],
+  Administrador: ['pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'usuarios', 'whatsapp', 'proveedores', 'ajustes'],
   Veterinario: ['pacientes', 'clinica', 'cobros', 'whatsapp'],
   Recepcion: ['pacientes', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'whatsapp', 'proveedores']
 };
