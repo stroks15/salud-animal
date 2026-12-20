@@ -20,6 +20,17 @@
 
 export type ModoWhatsApp = 'servidor' | 'navegador' | 'bandeja';
 
+/**
+ * WhatsApp Web oficial, para trabajar manual lado a lado con la app:
+ * copiar el mensaje de la bandeja de salida y pegarlo ahí. La app NO
+ * lee ni envía sola desde WhatsApp Web (no hay conexión oficial para
+ * eso); el envío automático requiere el servidor con QR.
+ */
+export const URL_WHATSAPP_WEB = 'https://web.whatsapp.com/';
+
+export const TEXTO_WHATSAPP_WEB_MANUAL =
+  'Trabajo manual lado a lado: copia el mensaje de la bandeja de salida y pégalo en WhatsApp Web. La app no lee ni envía sola desde ahí.';
+
 export interface EstadoWhatsApp {
   modo: ModoWhatsApp;
   /** true solo si los mensajes salen solos, sin que el personal los mande. */

@@ -50,7 +50,7 @@ import {
   hasReminderForAppointment,
 } from '../domain/services/reminderService';
 import { normalizeMxPhone } from '../domain/services/whatsappSyncService';
-import { construirEnlaceWaMe, obtenerEstadoWhatsApp } from '../domain/services/whatsappEstadoService';
+import { construirEnlaceWaMe, obtenerEstadoWhatsApp, TEXTO_WHATSAPP_WEB_MANUAL, URL_WHATSAPP_WEB } from '../domain/services/whatsappEstadoService';
 import { cargarAjustesClinica } from '../domain/services/ajustesService';
 import { formatChatTimestamp, extractMessageContent, resolveChatDisplayName, extractPhoneFromChat, getChatAvatarUrl } from '../utils/chatFormat';
 import { findClientForPhone, normalizePhoneForMatching } from '../utils/phoneMatcher';
@@ -1019,6 +1019,14 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
           >
             Abrir WhatsApp de la clínica
           </a>
+          <a
+            className="font-semibold text-emerald-700 underline"
+            href={URL_WHATSAPP_WEB}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Abrir WhatsApp Web
+          </a>
         </div>
       )}
 
@@ -1054,14 +1062,25 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                 <li>Agenda, caja y recetas funcionan igual; ningún mensaje se marca como enviado hasta que salga de verdad.</li>
                 <li>Para el envío automático 24/7 falta conectar el servidor de WhatsApp con el número de la clínica por QR; eso lo activa el administrador y aquí aparecerá como conectado en servidor.</li>
               </ul>
-              <a
-                className="mt-8 inline-flex items-center justify-center gap-2 w-full sm:w-80 py-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-2xl text-sm md:text-base font-semibold transition-all shadow-lg"
-                href={enlaceWhatsAppClinica}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Abrir WhatsApp de la clínica
-              </a>
+              <div className="mt-8 flex flex-col sm:flex-row gap-3">
+                <a
+                  className="inline-flex items-center justify-center gap-2 w-full sm:w-80 py-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-2xl text-sm md:text-base font-semibold transition-all shadow-lg"
+                  href={enlaceWhatsAppClinica}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Abrir WhatsApp de la clínica
+                </a>
+                <a
+                  className="inline-flex items-center justify-center gap-2 w-full sm:w-80 py-4 bg-white hover:bg-emerald-50 active:bg-emerald-100 text-emerald-700 border-2 border-emerald-600 rounded-2xl text-sm md:text-base font-semibold transition-all shadow-lg"
+                  href={URL_WHATSAPP_WEB}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Abrir WhatsApp Web
+                </a>
+              </div>
+              <p className="mt-4 text-sm text-slate-500">{TEXTO_WHATSAPP_WEB_MANUAL}</p>
             </div>
           </div>
         ) : connectionState !== 'open' ? (
