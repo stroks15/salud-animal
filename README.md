@@ -71,8 +71,10 @@ npm test         # pruebas unitarias (Vitest)
    `dexterh4ck@gmail.com`). También se acepta el correo completo.
 
 Sin estas variables la app usa los datos demo locales y no llama a ningún
-servidor. El módulo de WhatsApp necesita además `VITE_EVOLUTION_API_URL`,
-`VITE_EVOLUTION_API_KEY` y `VITE_EVOLUTION_INSTANCE`.
+servidor. WhatsApp funciona sin envío automático: los mensajes quedan en
+la bandeja de salida para enviarse por wa.me o copiarse. La clave de
+Evolution nunca va en el frontend; el envío 24/7 es en servidor (ver
+`docs/WHATSAPP-ESTADO-Y-CONEXION.md`).
 
 ## Despliegue en Vercel
 
@@ -178,23 +180,13 @@ quedaron fuera del repositorio. Tampoco se suben los `.env` ni `dist/`.
 
 ### Cómo conectar el número
 
-Variables de entorno (ver `.env.example`):
-
-```env
-VITE_EVOLUTION_API_URL=https://tu-servidor-evolution:8080
-VITE_EVOLUTION_API_KEY=tu-api-key
-VITE_EVOLUTION_INSTANCE=Salud Animal
-```
-
-Pasos:
-
-1. Levanta (o contrata) un servidor con Evolution API v2 y crea la
-   instancia `Salud Animal`.
-2. Pon las tres variables en el `.env` y arranca la app.
-3. En el módulo **WhatsApp**, pulsa **Generar QR** y escanea el código con
-   el WhatsApp del número de la clínica (igual que al vincular WhatsApp Web).
-4. Cuando el estado pase a **Conectado**, la bandeja muestra los chats y el
-   bot empieza a responder mientras la app esté abierta.
+El envío automático 24/7 vive en servidor (Edge Functions
+`evolution-webhook` y `whatsapp-outbox-worker` con secretos en Supabase:
+`EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE`,
+`EVOLUTION_WEBHOOK_SECRET`), nunca con la clave en el navegador. Pasos
+completos y estado actual en `docs/WHATSAPP-ESTADO-Y-CONEXION.md` y
+`docs/BOT-WHATSAPP-SERVIDOR.md`. Sin eso, la app trabaja en modo bandeja
+de salida + wa.me, sin fingir envíos.
 
 ### Qué se sincroniza en ambos sentidos
 
@@ -213,10 +205,10 @@ Pasos:
   hospedaje de ese servidor lo decide Edgar. Mientras tanto, el bot y los
   recordatorios solo funcionan con la app abierta, y los mensajes quedan en
   la bandeja de salida listos para enviar.
-- **La app no envía mensajes si Evolution no está configurado:** sin
-  `VITE_EVOLUTION_API_URL` y `VITE_EVOLUTION_API_KEY`, las notificaciones de
-  cambio de cita se guardan en la bandeja de salida como pendientes (no
-  bloquean la Agenda ni lanzan errores).
+- **Sin WhatsApp automático conectado:** las notificaciones de cambio de
+  cita y los recordatorios se guardan en la bandeja de salida como
+  pendientes, listos para wa.me o copiar (no bloquean la Agenda ni lanzan
+  errores, y nada se marca enviado sin salir).
 - **Migración 0004 pendiente de aplicar:** el archivo
   `docs/migracion-0004-bot-agenda-recordatorios.sql` agrega a Supabase las
   columnas `source`, `whatsapp_phone` y `reminder_sent_at` en

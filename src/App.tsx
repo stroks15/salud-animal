@@ -20,6 +20,7 @@ import { UsersView } from './components/Users/UsersView';
 import { AjustesView } from './components/Settings/AjustesView';
 import { BarraInferiorMovil } from './components/Navigation/BarraInferiorMovil';
 import { obtenerAjustesClinicaVigentes } from './domain/services/ajustesService';
+import { obtenerEstadoWhatsApp } from './domain/services/whatsappEstadoService';
 import { getAccessibleModules } from './domain/services/rbacService';
 import { LoginPage } from './components/Auth/LoginPage';
 import { UserSession, saveUserSession, loadSavedUserSession, clearUserSession, isDemoLoginEnabled, restoreSavedUserSession, sessionFromSupabaseUser } from './domain/services/authService';
@@ -1035,15 +1036,10 @@ export const App: React.FC = () => {
   // --- Notificación al tutor por WhatsApp cuando cambia una cita ---
   // Solo se notifica si la cita viene de WhatsApp (source === 'whatsapp'),
   // para no spamear a tutores cuyas citas no se gestionaron por ese canal.
-  const isEvolutionConfigured = () => {
-    if (import.meta.env.VITE_WHATSAPP_SERVER_BOT_ENABLED === 'true') return false;
-    try {
-      const cfg = evolutionService.getConfig();
-      return Boolean(cfg?.apiUrl && cfg?.apiKey && cfg?.instance);
-    } catch {
-      return false;
-    }
-  };
+  // Envío directo desde este navegador (legado). En modo bandeja o
+  // servidor, los mensajes quedan en la bandeja de salida / salen del
+  // servidor; nunca se finge un envío desde aquí.
+  const isEvolutionConfigured = () => obtenerEstadoWhatsApp().modo === 'navegador';
 
   const notifyTutorOfAppointmentChange = (
     appointment: MedicalAppointment,
@@ -1177,7 +1173,9 @@ export const App: React.FC = () => {
         type: result.failed > 0 ? 'warning' : 'success',
         message: result.sent > 0
           ? `Se enviaron ${result.sent} mensaje(s) por WhatsApp.${result.failed > 0 ? ` ${result.failed} fallaron.` : ''}`
-          : 'No se pudo enviar: revisa que Evolution API esté configurado y el número conectado.'
+          : isEvolutionConfigured()
+            ? 'No se pudo enviar: revisa que el número de la clínica siga conectado.'
+            : 'WhatsApp automático aún no conectado: los mensajes siguen en la bandeja de salida, listos para enviarse por wa.me o copiarse.'
       });
     }).catch(() => {});
   }, [refreshOutbox, bloquearSiDemo]);

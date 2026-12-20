@@ -5,8 +5,8 @@
  *   las opciones CONFIRMAR / CANCELAR / REAGENDAR.
  * - Bandeja de salida: mensajes generados por el sistema (recordatorios,
  *   avisos de cirugía, recordatorios de vacunas) con su estado. Si
- *   Evolution API está configurado, se envían desde aquí; si no, se
- *   pueden copiar o abrir en WhatsApp (wa.me).
+ *   hay envío automático, se envían desde aquí; si no, se pueden copiar
+ *   o abrir en WhatsApp (wa.me) con el mensaje prellenado.
  * - Recordatorios de vacunas: pacientes con vacunas vencidas, faltantes
  *   o próximas a vencer según su esquema por especie y raza.
  */
@@ -23,6 +23,10 @@ import {
   VACCINE_SCHEDULE_STATUS_LABELS,
 } from '../../domain/services/vaccineScheduleService';
 import type { MedicalAppointment, Patient, VaccineDosis } from '../../domain/types';
+import {
+  construirEnlaceWaMe,
+  obtenerEstadoWhatsApp
+} from '../../domain/services/whatsappEstadoService';
 
 interface RemindersViewProps {
   appointments: MedicalAppointment[];
@@ -116,11 +120,10 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
 
       {!isEvolutionConfigured && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-900">
-          <p className="font-semibold mb-1">Envío automático no configurado</p>
+          <p className="font-semibold mb-1">{obtenerEstadoWhatsApp().titulo}</p>
           <p>
-            Evolution API no está configurado: los mensajes quedan en la bandeja de salida listos para enviarse
-            (copiar o abrir en WhatsApp). Para el envío 24/7 sin abrir la app hace falta el servidor Evolution
-            con el número de la clínica conectado por QR.
+            {obtenerEstadoWhatsApp().descripcion} Para el envío 24/7 sin abrir la app falta conectar el
+            servidor de WhatsApp con el número de la clínica por QR.
           </p>
         </div>
       )}
@@ -193,8 +196,8 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
               disabled={!isEvolutionConfigured}
               title={
                 isEvolutionConfigured
-                  ? 'Enviar los mensajes pendientes por Evolution API'
-                  : 'Evolution API no está configurado'
+                  ? 'Enviar los mensajes pendientes por WhatsApp'
+                  : 'WhatsApp automático aún no conectado: envíalos por wa.me o cópialos'
               }
               className="bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 min-h-[36px] rounded-xl text-xs font-semibold cursor-pointer"
             >
@@ -233,7 +236,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <a
-                    href={`https://wa.me/${message.phone}?text=${encodeURIComponent(message.message)}`}
+                    href={construirEnlaceWaMe(message.phone, message.message)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="bg-[#25D366] text-white hover:brightness-105 px-3 py-1.5 rounded-lg text-[11px] font-semibold"
