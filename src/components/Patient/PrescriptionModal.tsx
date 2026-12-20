@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import html2pdf from 'html2pdf.js';
 import { Patient } from '../../domain/types';
 import { formatDate } from '../../utils/dateUtils';
@@ -37,13 +37,19 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
   proximaCita
 }) => {
   const autoPrintDone = useRef(false);
+  const generandoPdfRef = useRef(false);
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  const [errorPdf, setErrorPdf] = useState(false);
   useEffect(() => {
     if (isOpen && autoPrint && !autoPrintDone.current) {
       autoPrintDone.current = true;
       const timer = setTimeout(() => handleDownloadPDF(), 350);
       return () => clearTimeout(timer);
     }
-    if (!isOpen) autoPrintDone.current = false;
+    if (!isOpen) {
+      autoPrintDone.current = false;
+      setErrorPdf(false);
+    }
   }, [isOpen, autoPrint]);
 
   if (!isOpen) return null;
@@ -78,11 +84,18 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappMessage)}`;
 
   const handleDownloadPDF = () => {
+    // Sin duplicar: si ya se está generando, el segundo toque no hace nada.
+    // Reintentar tras un error solo regenera el PDF; nunca vuelve a
+    // guardar la consulta ni la receta.
+    if (generandoPdfRef.current) return;
     const element = document.getElementById('prescription-printable-card');
     if (!element) {
-      window.print();
+      setErrorPdf(true);
       return;
     }
+    generandoPdfRef.current = true;
+    setGenerandoPdf(true);
+    setErrorPdf(false);
 
     const actionsBar = element.querySelector('.print\\:hidden') as HTMLElement | null;
     if (actionsBar) actionsBar.style.display = 'none';
@@ -99,16 +112,18 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
       pagebreak: { mode: ['css', 'legacy'] }
     };
 
-    try {
-      html2pdf().set(opt).from(element).save().then(() => {
-        if (actionsBar) actionsBar.style.display = 'flex';
-      }).catch(() => {
-        if (actionsBar) actionsBar.style.display = 'flex';
-        window.print();
-      });
-    } catch {
+    const terminar = (ok: boolean) => {
+      generandoPdfRef.current = false;
+      setGenerandoPdf(false);
       if (actionsBar) actionsBar.style.display = 'flex';
-      window.print();
+      if (!ok) setErrorPdf(true);
+    };
+    try {
+      html2pdf().set(opt).from(element).save()
+        .then(() => terminar(true))
+        .catch(() => terminar(false));
+    } catch {
+      terminar(false);
     }
   };
 
@@ -242,6 +257,17 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
           </div>
         </div>
 
+        {errorPdf && (
+          <div role="alert" className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-800 rounded-xl px-4 py-3 text-xs font-medium print:hidden">
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">error</span>
+            <span>
+              No se pudo generar el PDF de la receta. La consulta y la receta
+              no se pierden: toca «Descargar PDF» para reintentarlo, sin
+              volver a guardar.
+            </span>
+          </div>
+        )}
+
         {/* Acciones de Modal (Ocultas en Impresión) */}
         <div className="flex items-center justify-end gap-3 pt-2 print:hidden">
           <a
@@ -257,10 +283,11 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
           <button
             type="button"
             onClick={handleDownloadPDF}
-            className="bg-[#2563EB] hover:bg-[#8666A6] text-white px-5 py-2.5 rounded-xl font-semibold text-xs flex items-center gap-2 shadow-md transition-all cursor-pointer"
+            disabled={generandoPdf}
+            className="bg-[#2563EB] hover:bg-[#8666A6] text-white px-5 py-2.5 rounded-xl font-semibold text-xs flex items-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait"
           >
             <span className="material-symbols-outlined text-[18px]">download</span>
-            <span>Descargar PDF</span>
+            <span>{generandoPdf ? 'Generando PDF…' : 'Descargar PDF'}</span>
           </button>
 
           <button

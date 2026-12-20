@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { PrivateFileLink } from '../Common/PrivateFileLink';
 import html2pdf from 'html2pdf.js';
 import { Patient, ClinicalNote, VaccineDosis, Species, Sex, PatientRequiredVaccine, VaccineCatalogItem, MedicalAppointment, GroomingAppointment, SurgeryStatus } from '../../domain/types';
-import { filterPatients, calculateWeightTrend, updatePatientRecord, toggleAlertItem } from '../../domain/services/patientService';
+import { filterPatients, calculateWeightTrend, updatePatientRecord, toggleAlertItem, prepararRecetaAtencionRapida } from '../../domain/services/patientService';
 import { getEffectiveVaccineNextDueDate } from '../../domain/services/vaccineService';
 import { getEffectiveAppointmentStatus } from '../../domain/services/agendaService';
 import { SURGERY_STATUS_LABELS, SURGERY_STATUS_ORDER, formatSurgeryStatusUpdatedAt } from '../../domain/services/surgeryStatusService';
@@ -119,6 +119,10 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
   // Active Tab state for redesigned layout (No Sidebar)
   const [activeTab, setActiveTab] = useState<'ficha' | 'vacunas'>('ficha');
   const [activePrescriptionNote, setActivePrescriptionNote] = useState<ClinicalNote | null>(null);
+  // True solo cuando la receta viene de guardar la atención rápida:
+  // el PDF oficial se genera y descarga solo. Al ver una receta del
+  // historial no se descarga nada sin que lo pidan.
+  const [recetaPdfAutomatico, setRecetaPdfAutomatico] = useState(false);
   const [showClinicalHistoryModal, setShowClinicalHistoryModal] = useState(false);
 
   // Required Vaccines State
@@ -266,21 +270,41 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
       });
       return;
     }
+    const receta = prepararRecetaAtencionRapida({
+      mostrarReceta: showPrescriptionInput,
+      observaciones: newNoteText,
+      indicaciones: newPrescriptionText
+    });
+    if (showPrescriptionInput && !receta.prescriptionText) {
+      setNotifModal({
+        isOpen: true,
+        title: 'Aviso de Salud Animal',
+        message: 'Escriba las indicaciones de la receta (medicamentos, posología y frecuencia) o toque «Quitar receta» antes de guardar. Lo capturado no se pierde.',
+        type: 'warning'
+      });
+      return;
+    }
     setQuickNoteError(false);
     const noteData = {
       notes: newNoteText,
-      prescription: showPrescriptionInput ? newPrescriptionText : undefined
+      prescription: receta.prescriptionText
     };
     onAddClinicalNote(noteData);
 
-    if (showPrescriptionInput && newPrescriptionText.trim()) {
+    if (receta.generarPdf && receta.prescriptionText) {
+      // Al generar receta desde la atención rápida se abre la receta
+      // oficial y su PDF se genera y descarga solo (autoPrint), con
+      // las observaciones como síntomas. Si el PDF falla, el modal
+      // avisa y reintentar no vuelve a guardar la consulta.
+      setRecetaPdfAutomatico(true);
       setActivePrescriptionNote({
         id: 'temp-' + Date.now(),
         patientId: selectedPatient.id,
         date: new Date().toISOString(),
         vetName: currentVetName || 'Veterinaria',
         notes: newNoteText,
-        prescription: newPrescriptionText
+        sintomas: receta.sintomas,
+        prescription: receta.prescriptionText
       });
     }
 
@@ -868,7 +892,7 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setActivePrescriptionNote(note)}
+                                onClick={() => { setRecetaPdfAutomatico(false); setActivePrescriptionNote(note); }}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#1E40AF] text-white hover:bg-[#4A2F66] shadow-2xs transition-colors cursor-pointer"
                                 title="Ver receta PDF"
                               >
@@ -1258,12 +1282,14 @@ export const PatientProfileView: React.FC<PatientProfileViewProps> = ({
       {activePrescriptionNote && (
         <PrescriptionModal
           isOpen={true}
-          autoPrint={false}
-          onClose={() => setActivePrescriptionNote(null)}
+          autoPrint={recetaPdfAutomatico}
+          onClose={() => { setActivePrescriptionNote(null); setRecetaPdfAutomatico(false); }}
           patient={selectedPatient}
           vetName={activePrescriptionNote.vetName}
           vetLicenseNumber={activePrescriptionNote.vetLicenseNumber}
           prescriptionText={activePrescriptionNote.prescription || ''}
+          sintomas={activePrescriptionNote.sintomas || activePrescriptionNote.notes || undefined}
+          recomendaciones={activePrescriptionNote.recomendaciones}
           dateStr={activePrescriptionNote.date ? activePrescriptionNote.date.split('T')[0] : undefined}
         />
       )}

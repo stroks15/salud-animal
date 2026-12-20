@@ -7,6 +7,7 @@ import {
   formatAttachmentFileList,
   updatePatientRecord,
   shouldAutoTriggerPdfOnSave,
+  prepararRecetaAtencionRapida,
   formatConsultationPdfTitle,
   updateClinicalNoteRecord,
   deleteClinicalNoteRecord,
@@ -226,6 +227,31 @@ describe('patientService', () => {
       expect(shouldAutoTriggerPdfOnSave(false, 'Amoxicilina 500mg')).toBe(false);
       expect(shouldAutoTriggerPdfOnSave(true, '')).toBe(false);
       expect(shouldAutoTriggerPdfOnSave(false, undefined)).toBe(false);
+    });
+
+    it('prepararRecetaAtencionRapida genera PDF con observaciones como síntomas e indicaciones', () => {
+      expect(prepararRecetaAtencionRapida({
+        mostrarReceta: true,
+        observaciones: '  Vómito desde ayer, diagnóstico preliminar: gastritis  ',
+        indicaciones: '  Omeprazol 10 mg cada 24 h por 5 días  ',
+      })).toEqual({
+        generarPdf: true,
+        sintomas: 'Vómito desde ayer, diagnóstico preliminar: gastritis',
+        prescriptionText: 'Omeprazol 10 mg cada 24 h por 5 días',
+      });
+    });
+
+    it('prepararRecetaAtencionRapida sin receta o sin indicaciones no genera PDF ni inventa datos', () => {
+      expect(prepararRecetaAtencionRapida({
+        mostrarReceta: false,
+        observaciones: 'Control sano',
+        indicaciones: 'Texto que no se pidió',
+      })).toEqual({ generarPdf: false, sintomas: 'Control sano', prescriptionText: undefined });
+      expect(prepararRecetaAtencionRapida({
+        mostrarReceta: true,
+        observaciones: '   ',
+        indicaciones: '   ',
+      })).toEqual({ generarPdf: false, sintomas: undefined, prescriptionText: undefined });
     });
 
     it('formatConsultationPdfTitle should construct a standardized document title', () => {
