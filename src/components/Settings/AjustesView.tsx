@@ -36,6 +36,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { loadSavedUserSession } from '../../domain/services/authService';
+import { obtenerEstadoWhatsApp } from '../../domain/services/whatsappEstadoService';
 import { avisar } from '../../domain/services/avisos';
 import {
   borrarBorradorLocalAjustes,
@@ -562,6 +563,12 @@ export const AjustesView: React.FC<AjustesViewProps> = (props) => {
         icono={<MessageCircle className="w-6 h-6" />}
       >
         <div className="flex flex-col gap-4">
+          {/* Estado de conexión: solo lectura, misma fuente que chats y
+              recordatorios. Conectarlo es en servidor, no desde aquí. */}
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4" role="status">
+            <p className="font-semibold text-amber-900">{obtenerEstadoWhatsApp().titulo}</p>
+            <p className="text-sm text-amber-900 mt-1">{obtenerEstadoWhatsApp().descripcion}</p>
+          </div>
           {whatsapp.plantillas.map((plantilla, i) => (
             <div
               key={plantilla.id}

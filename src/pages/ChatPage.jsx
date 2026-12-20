@@ -50,6 +50,7 @@ import {
   hasReminderForAppointment,
 } from '../domain/services/reminderService';
 import { normalizeMxPhone } from '../domain/services/whatsappSyncService';
+import { construirEnlaceWaMe, obtenerEstadoWhatsApp } from '../domain/services/whatsappEstadoService';
 import { cargarAjustesClinica } from '../domain/services/ajustesService';
 import { formatChatTimestamp, extractMessageContent, resolveChatDisplayName, extractPhoneFromChat, getChatAvatarUrl } from '../utils/chatFormat';
 import { findClientForPhone, normalizePhoneForMatching } from '../utils/phoneMatcher';
@@ -214,6 +215,13 @@ function resolveBotKeywordsKey(config) {
 export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatientProfile, medicalAppointments = /** @type {import('../domain/types').MedicalAppointment[]} */ ([]), vaccineDoses = /** @type {import('../domain/types').VaccineDosis[]} */ ([]), onBotBookingComplete = null, onBotUrgentDetected = null, onBotAppointmentUpdate = null, canConfigureBot = false, readOnly = false }) => {
   // Estado de configuración y conexión
   const [config, setConfig] = useState(() => evolutionService.getConfig());
+  // Estado de WhatsApp en lenguaje para el personal (servidor / navegador
+  // legado / bandeja de salida). Sin envío automático no hay aviso de
+  // desarrollo ni pantalla QR muerta: se explica qué sí funciona.
+  const estadoWhatsApp = useMemo(() => obtenerEstadoWhatsApp(), []);
+  const enlaceWhatsAppClinica = construirEnlaceWaMe(
+    cargarAjustesClinica().ajustes.clinica.whatsapp
+  );
   const [connectionState, setConnectionState] = useState(() => {
     return sessionStorage.getItem('whatsapp_conn_state') || 'connecting';
   }); // 'open' | 'connecting' | 'close' | 'not_found'
@@ -973,7 +981,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
               <>
                 <span className="w-2 h-2 rounded-full bg-rose-500" />
                 <WifiOff className="w-3.5 h-3.5" />
-                <span>Desconectado</span>
+                <span>{estadoWhatsApp.modo === 'bandeja' ? 'Bandeja de salida' : estadoWhatsApp.modo === 'servidor' ? 'En servidor' : 'Desconectado'}</span>
               </>
             )}
           </div>
@@ -997,16 +1005,15 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
         </div>
       </header>
 
-      {!config.configured && (
+      {estadoWhatsApp.modo !== 'navegador' && (
         <div className="bg-amber-50 border-b border-amber-200 px-6 py-3 text-sm text-amber-900 flex flex-wrap items-center gap-2">
           <span>
-            {config.serverBotEnabled
-              ? 'El bot de WhatsApp está en servidor: esta pantalla no envía mensajes ni necesita la clave de Evolution.'
-              : 'WhatsApp en navegador no está configurado: faltan las variables de Evolution para desarrollo.'}
+            <strong className="font-semibold">{estadoWhatsApp.titulo}.</strong>{' '}
+            {estadoWhatsApp.descripcion}
           </span>
           <a
             className="font-semibold text-emerald-700 underline"
-            href="https://wa.me/525579580706"
+            href={enlaceWhatsAppClinica}
             target="_blank"
             rel="noreferrer"
           >
@@ -1027,6 +1034,34 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                 <h3 className="font-semibold text-slate-800 text-lg">Verificando conexión...</h3>
                 <p className="text-sm text-slate-500 font-normal mt-1">Conectando con el servicio de WhatsApp</p>
               </div>
+            </div>
+          </div>
+        ) : estadoWhatsApp.modo !== 'navegador' ? (
+          /* SIN ENVÍO AUTOMÁTICO EN ESTE NAVEGADOR: qué sí funciona */
+          <div className="flex-1 flex flex-col items-center justify-center p-6 md:p-12 bg-slate-100/70 overflow-y-auto">
+            <div className="bg-white rounded-[2.5rem] p-8 md:p-12 max-w-3xl w-full shadow-2xl border border-slate-200/80 text-left my-auto">
+              <div className="flex items-center gap-4 mb-6">
+                <div className="p-4 bg-emerald-100 text-emerald-700 rounded-3xl shrink-0">
+                  <MessageSquare className="w-8 h-8" />
+                </div>
+                <div>
+                  <h2 className="text-xl md:text-2xl font-semibold text-slate-900">{estadoWhatsApp.titulo}</h2>
+                  <p className="text-sm text-slate-500 font-normal">{estadoWhatsApp.descripcion}</p>
+                </div>
+              </div>
+              <ul className="space-y-3 text-sm md:text-base text-slate-700 leading-relaxed list-disc pl-6">
+                <li>Los recordatorios de citas, avisos de cirugía y recordatorios de vacunas se siguen generando y quedan en <strong className="font-semibold text-slate-900">Recordatorios → Bandeja de salida</strong>, listos para enviarse por wa.me con el mensaje prellenado o copiarse.</li>
+                <li>Agenda, caja y recetas funcionan igual; ningún mensaje se marca como enviado hasta que salga de verdad.</li>
+                <li>Para el envío automático 24/7 falta conectar el servidor de WhatsApp con el número de la clínica por QR; eso lo activa el administrador y aquí aparecerá como conectado en servidor.</li>
+              </ul>
+              <a
+                className="mt-8 inline-flex items-center justify-center gap-2 w-full sm:w-80 py-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-2xl text-sm md:text-base font-semibold transition-all shadow-lg"
+                href={enlaceWhatsAppClinica}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Abrir WhatsApp de la clínica
+              </a>
             </div>
           </div>
         ) : connectionState !== 'open' ? (
