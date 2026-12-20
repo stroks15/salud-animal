@@ -53,11 +53,12 @@ export const Pagination: React.FC<PaginationProps> = ({
   const paginationRange = getPaginationRange(safeCurrentPage, totalPages);
 
   return (
-    <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100 font-body-md text-xs ${className}`}
+    <nav
+      aria-label="Paginación"
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100 font-body-md text-sm ${className}`}
     >
       {/* Left: Range Info */}
-      <div className="text-slate-500 font-medium text-xs whitespace-nowrap order-2 sm:order-1">
+      <div className="text-slate-500 font-medium text-sm whitespace-nowrap order-2 sm:order-1">
         Mostrando {startItem}-{endItem} de {totalItems} {itemLabel}
       </div>
 
@@ -68,11 +69,11 @@ export const Pagination: React.FC<PaginationProps> = ({
           type="button"
           onClick={() => safeCurrentPage > 1 && onPageChange(safeCurrentPage - 1)}
           disabled={safeCurrentPage <= 1}
-          className="w-8 h-8 rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          className="w-11 h-11 rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
           title="Página anterior"
           aria-label="Página anterior"
         >
-          <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_left</span>
         </button>
 
         {/* Page Numbers */}
@@ -81,7 +82,7 @@ export const Pagination: React.FC<PaginationProps> = ({
             return (
               <span
                 key={`ellipsis-${index}`}
-                className="w-8 h-8 flex items-center justify-center text-slate-400 text-xs font-medium select-none"
+                className="w-11 h-11 flex items-center justify-center text-slate-400 text-sm font-medium select-none" aria-hidden="true"
               >
                 ...
               </span>
@@ -96,7 +97,8 @@ export const Pagination: React.FC<PaginationProps> = ({
               key={`page-${pageNum}`}
               type="button"
               onClick={() => onPageChange(pageNum)}
-              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors cursor-pointer ${
+              aria-label={`Ir a la página ${pageNum}`}
+              className={`w-11 h-11 rounded-full flex items-center justify-center text-sm font-medium transition-colors cursor-pointer ${
                 isActive
                   ? 'bg-[#0F172A] text-white font-semibold shadow-xs'
                   : 'border border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -113,11 +115,11 @@ export const Pagination: React.FC<PaginationProps> = ({
           type="button"
           onClick={() => safeCurrentPage < totalPages && onPageChange(safeCurrentPage + 1)}
           disabled={safeCurrentPage >= totalPages}
-          className="w-8 h-8 rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+          className="w-11 h-11 rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
           title="Página siguiente"
           aria-label="Página siguiente"
         >
-          <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_right</span>
         </button>
       </div>
 
@@ -131,12 +133,12 @@ export const Pagination: React.FC<PaginationProps> = ({
                 onPageSizeChange(Number(e.target.value));
                 onPageChange(1);
               }}
-              className="appearance-none bg-white border border-slate-200 rounded-xl px-3 py-1.5 pr-7 text-xs text-slate-700 font-medium outline-none cursor-pointer focus:border-primary shadow-2xs transition-colors hover:border-slate-300"
+              className="appearance-none bg-white border border-slate-200 rounded-xl px-3 py-2 pr-7 min-h-[44px] text-sm text-slate-700 font-medium outline-none cursor-pointer focus:border-primary shadow-2xs transition-colors hover:border-slate-300"
               aria-label="Cantidad de registros por página"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
-                  {opt}/page
+                  {opt}/página
                 </option>
               ))}
             </select>
@@ -146,6 +148,6 @@ export const Pagination: React.FC<PaginationProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </nav>
   );
 };

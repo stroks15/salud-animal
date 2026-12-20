@@ -100,9 +100,11 @@ export const SearchablePatientSelect: React.FC<SearchablePatientSelectProps> = (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-4 top-3 text-slate-400 hover:text-slate-600 text-xs p-0.5"
+                aria-label="Limpiar búsqueda de paciente"
+                title="Limpiar búsqueda"
+                className="absolute right-3 top-2 text-slate-400 hover:text-slate-600 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full"
               >
-                <span className="material-symbols-outlined text-[16px]">close</span>
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
               </button>
             )}
           </div>

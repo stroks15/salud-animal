@@ -20,8 +20,21 @@
 
 import type { MedicalAppointment, Patient } from '../types';
 import { normalizeMxPhone } from './whatsappSyncService';
+import {
+  AJUSTES_POR_DEFECTO,
+  VENTANA_RECORDATORIOS_MINUTOS_POR_DEFECTO,
+  formatearTelefonoMx,
+  type AjustesClinica
+} from '../../config/ajustesClinica';
 
-export const REMINDER_WINDOW_MINUTES = 120;
+/**
+ * Ventana de recordatorios por defecto (120 minutos). El valor vive en
+ * la fuente única src/config/ajustesClinica.ts; aquí se re-exporta con
+ * el nombre de siempre. Las funciones aceptan `ajustes` opcionales como
+ * punto de extensión para cuando App conecte la vista de Ajustes
+ * (obtenerAjustesClinicaVigentes de ajustesService).
+ */
+export const REMINDER_WINDOW_MINUTES = VENTANA_RECORDATORIOS_MINUTOS_POR_DEFECTO;
 export const OUTBOX_STORAGE_KEY = 'salud_animal_whatsapp_outbox';
 
 export type OutboxKind = 'recordatorio' | 'cirugia' | 'vacuna' | 'cita';
@@ -93,17 +106,20 @@ export function getTutorPhoneForAppointment(
  * Mensaje de recordatorio de cita (2 horas antes), con las tres opciones
  * que el bot entiende: CONFIRMAR, CANCELAR o REAGENDAR.
  */
-export function buildReminderMessage(appointment: MedicalAppointment): string {
+export function buildReminderMessage(
+  appointment: MedicalAppointment,
+  ajustes: AjustesClinica = AJUSTES_POR_DEFECTO
+): string {
   const petName = appointment.patientName || 'tu mascota';
   const date = formatDateEs(appointment.date);
   const time = appointment.time || '';
   return (
-    `Hola, te recordamos que ${petName} tiene cita en la Clínica Veterinaria Salud Animal ` +
+    `Hola, te recordamos que ${petName} tiene cita en la ${ajustes.clinica.nombre} ` +
     `hoy ${date} a las ${time}. Por favor confirma tu asistencia respondiendo a este mensaje:\n` +
     `✅ CONFIRMAR — confirmo que asistiremos\n` +
     `❌ CANCELAR — no podremos asistir\n` +
     `🔄 REAGENDAR — necesito cambiar la fecha u hora\n\n` +
-    `Dirección: José Bernardo Couto 226, Nezahualcóyotl. Tel. 55 7958 0706`
+    `Dirección: ${ajustes.clinica.direccionCorta}. Tel. ${formatearTelefonoMx(ajustes.clinica.telefono)}`
   );
 }
 
@@ -116,10 +132,12 @@ export function buildReminderMessage(appointment: MedicalAppointment): string {
 export function findAppointmentsNeedingReminder(
   appointments: MedicalAppointment[],
   now: Date = new Date(),
-  windowMinutes: number = REMINDER_WINDOW_MINUTES
+  windowMinutes?: number,
+  ajustes: AjustesClinica = AJUSTES_POR_DEFECTO
 ): MedicalAppointment[] {
+  const ventana = windowMinutes ?? ajustes.recordatorios.ventanaMinutos;
   const nowMs = now.getTime();
-  const windowEndMs = nowMs + windowMinutes * 60 * 1000;
+  const windowEndMs = nowMs + ventana * 60 * 1000;
   return (Array.isArray(appointments) ? appointments : []).filter((appt) => {
     if (appt.status !== 'pending' && appt.status !== 'confirmed') return false;
     const ms = appointmentDateTimeMs(appt);
@@ -229,17 +247,18 @@ export function queueOutboxMessage(input: {
 export function queueDueReminders(
   appointments: MedicalAppointment[],
   patients: Patient[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  ajustes: AjustesClinica = AJUSTES_POR_DEFECTO
 ): OutboxMessage[] {
   const created: OutboxMessage[] = [];
-  for (const appt of findAppointmentsNeedingReminder(appointments, now)) {
+  for (const appt of findAppointmentsNeedingReminder(appointments, now, undefined, ajustes)) {
     if (hasReminderForAppointment(appt.id)) continue;
     const phone = getTutorPhoneForAppointment(appt, patients);
     if (!phone) continue;
     const entry = queueOutboxMessage({
       kind: 'recordatorio',
       phone,
-      message: buildReminderMessage(appt),
+      message: buildReminderMessage(appt, ajustes),
       appointmentId: appt.id,
       patientId: appt.patientId,
       patientName: appt.patientName,

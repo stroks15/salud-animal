@@ -17,6 +17,10 @@ import { BotSimulatorView } from './components/WhatsApp/BotSimulatorView';
 import { RemindersView } from './components/WhatsApp/RemindersView';
 import { FinanceView } from './components/Finance/FinanceView';
 import { UsersView } from './components/Users/UsersView';
+import { AjustesView } from './components/Settings/AjustesView';
+import { BarraInferiorMovil } from './components/Navigation/BarraInferiorMovil';
+import { obtenerAjustesClinicaVigentes } from './domain/services/ajustesService';
+import { getAccessibleModules } from './domain/services/rbacService';
 import { LoginPage } from './components/Auth/LoginPage';
 import { UserSession, saveUserSession, loadSavedUserSession, clearUserSession, isDemoLoginEnabled, restoreSavedUserSession, sessionFromSupabaseUser } from './domain/services/authService';
 import { resolveShortcutNavigationTarget } from './domain/services/navigationService';
@@ -1136,7 +1140,7 @@ export const App: React.FC = () => {
   // abrir la app requiere el servidor Evolution + QR (pendiente).
   const handleScanReminders = useCallback(() => {
     if (MODO_DEMO_EXPLICITO) return;
-    const created = queueDueReminders(medicalAppointments, patients, new Date());
+    const created = queueDueReminders(medicalAppointments, patients, new Date(), obtenerAjustesClinicaVigentes());
     if (created.length > 0) {
       refreshOutbox();
       if (isEvolutionConfigured()) {
@@ -2035,7 +2039,7 @@ export const App: React.FC = () => {
         isMobile ? 'pl-0' : (isSidebarCollapsed ? 'pl-16' : 'pl-64')
       }`}>
         {/* Dynamic Main Workspace Container */}
-        <main className="flex-1 h-full overflow-hidden flex flex-col p-md bg-surface-container-low dark:bg-slate-950">
+        <main className="flex-1 h-full overflow-hidden flex flex-col p-md pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-md bg-surface-container-low dark:bg-slate-950">
           {avisosEmergentes}
           {avisoDatos}
           <div className="flex-1 h-full overflow-hidden flex flex-col">
@@ -2292,6 +2296,17 @@ export const App: React.FC = () => {
               />
             )}
 
+            {/* Module: Ajustes (solo Administrador/maestro) */}
+            {activeModule === 'ajustes' && (
+              <AjustesView
+                rol={userSession.role}
+                username={userSession.username}
+                email={userSession.email}
+                appRole={userSession.appRole}
+                esMaestro={Boolean(userSession.isMaster)}
+              />
+            )}
+
             {/* Module: WhatsApp */}
             {activeModule === 'whatsapp' && (
               <>
@@ -2358,6 +2373,22 @@ export const App: React.FC = () => {
           </div>
         </main>
       </div>
+
+      {/* Barra inferior móvil: secciones principales con una mano */}
+      <BarraInferiorMovil
+        moduloActivo={activeModule}
+        submoduloActivo={activeSubmodule}
+        alNavegar={(modulo, submodulo) => {
+          if (modulo === activeModule) {
+            setActiveSubmodule(submodulo);
+          } else {
+            handleSetActiveModule(modulo);
+            setActiveSubmodule(submodulo);
+          }
+        }}
+        alAbrirMas={() => setIsMobileNavOpen(true)}
+        modulosPermitidos={getAccessibleModules(userSession.role)}
+      />
 
       {/* Low Stock Automatic Alert Modal on Entry */}
       {showLowStockModal && (

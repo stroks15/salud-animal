@@ -44,11 +44,22 @@
  */
 
 import { supabase } from '../supabaseClient';
+import {
+  AJUSTES_POR_DEFECTO,
+  DURACION_CITA_MINUTOS_POR_DEFECTO,
+  horaAMinutos
+} from '../../config/ajustesClinica';
 
 export const CLINIC_TIME_ZONE = 'America/Mexico_City';
-export const BOOKING_OPEN_MINUTES = 8 * 60; // 08:00
-export const BOOKING_LAST_START_MINUTES = 18 * 60; // 18:00 (termina 19:00)
-export const CONSULT_DURATION_MINUTES = 60;
+// Horario y duración desde la fuente única de ajustes (valores por
+// defecto). OJO: el portal público NO lee el borrador local de Ajustes:
+// corre en el navegador del cliente y la autoridad final es la RPC de la
+// migración 0006; cuando exista la tabla de ajustes (migración 0009
+// propuesta), la RPC deberá leer de ahí.
+export const BOOKING_OPEN_MINUTES = horaAMinutos(AJUSTES_POR_DEFECTO.horario.horaApertura); // 08:00
+export const BOOKING_LAST_START_MINUTES =
+  horaAMinutos(AJUSTES_POR_DEFECTO.horario.horaCierre) - DURACION_CITA_MINUTOS_POR_DEFECTO; // 18:00 (termina 19:00)
+export const CONSULT_DURATION_MINUTES = DURACION_CITA_MINUTOS_POR_DEFECTO;
 export const BOOKING_HORIZON_DAYS = 30;
 export const MODIFY_CUTOFF_MINUTES = 2 * 60; // cancelar/reagendar hasta 2 h antes
 

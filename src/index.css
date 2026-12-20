@@ -2,6 +2,78 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================
+   Tokens de apariencia — Clínica Veterinaria Salud Animal
+   ------------------------------------------------------------
+   Variables de superficie, texto y borde para claro y oscuro.
+   Son la fuente de verdad del parche de color de abajo: las
+   vistas usan clases Tailwind (bg-white, text-slate-500,
+   bg-purple-50, text-[#1E40AF]…) y aquí se remapean a estos
+   tokens sin reescribir componentes en masa.
+
+   Contrastes verificados (texto normal, mínimo WCAG 4.5:1):
+   Claro
+     --texto            #0F172A / blanco        17.85:1
+     --texto-secundario #475569 / #F8FAFC        7.24:1
+     --texto-apagado    #55657C / blanco         5.93:1
+                        #55657C / #F1F5F9        5.42:1
+     blanco / --primario #2563EB                 5.17:1
+     blanco / #1D4ED8                            6.70:1
+   Oscuro
+     --texto            #F1F5F9 / #1E293B       13.35:1
+                        #F1F5F9 / #0F172A       16.30:1
+     --texto-secundario #CBD5E1 / #1E293B        9.85:1
+                        #CBD5E1 / #334155        6.97:1
+     --texto-apagado    #A8B8CC / #1E293B        7.24:1
+                        #A8B8CC / #334155        5.12:1
+     --acento           #60A5FA / #1E293B        5.75:1
+     --acento-suave     #93C5FD / #1E293B        8.11:1
+                        #93C5FD / #1E3A5F        6.38:1
+   Tintes de estado en oscuro (texto claro / fondo oscuro):
+     éxito   #6EE7B7 / #064E3B  6.38:1   error  #FCA5A5 / #450A0A  8.51:1
+     aviso   #FCD34D / #451A03 10.39:1   morado #D8B4FE / #3B0764  8.48:1
+     rosa    #FDA4AF / #4C0519  8.27:1   cielo  #7DD3FC / #082F49  8.32:1
+     verde   #86EFAC / #14532D  6.49:1
+   ============================================================ */
+:root {
+  --superficie: #F8FAFC;
+  --superficie-suave: #F8FAFC;
+  --superficie-tarjeta: #FFFFFF;
+  --superficie-elevada: #EFF6FF;
+  --superficie-alta: #DBEAFE;
+  --texto: #0F172A;
+  --texto-secundario: #475569;
+  /* Antes slate-400 #94A3B8 = 2.56:1 sobre blanco (ilegible). */
+  --texto-apagado: #55657C;
+  --borde: #CBD5E1;
+  --borde-fuerte: #64748B;
+  --primario: #2563EB;
+  --sobre-primario: #FFFFFF;
+  --acento: #1D4ED8;
+  --acento-suave: #1E40AF;
+  --foco: #1D4ED8;
+}
+
+.dark {
+  color-scheme: dark;
+  --superficie: #0F172A;
+  --superficie-suave: #16233A;
+  --superficie-tarjeta: #1E293B;
+  --superficie-elevada: #1E3A5F;
+  --superficie-alta: #334155;
+  --texto: #F1F5F9;
+  --texto-secundario: #CBD5E1;
+  /* Antes #94A3B8: 4.04:1 sobre la superficie alta #334155. */
+  --texto-apagado: #A8B8CC;
+  --borde: #334155;
+  --borde-fuerte: #475569;
+  --primario: #2563EB;
+  --sobre-primario: #FFFFFF;
+  --acento: #60A5FA;
+  --acento-suave: #93C5FD;
+  --foco: #93C5FD;
+}
+
 @layer base {
   html, body {
     margin: 0;
@@ -13,10 +85,16 @@
   }
   body {
     overscroll-behavior: none;
+    /* Base tipográfica de operación diaria: 14px. */
+    font-size: 14px;
+    line-height: 1.5;
+    background-color: var(--superficie);
+    color: var(--texto);
   }
 }
 
-/* Evitar zoom automático en Safari iOS en campos de texto en dispositivos móviles */
+/* Evitar zoom automático en Safari iOS en campos de texto en dispositivos móviles.
+   No tocar: los inputs quedan a 16px en móvil aunque el texto base sea 14px. */
 @media screen and (max-width: 768px) {
   input:not([type="checkbox"]):not([type="radio"]),
   select,
@@ -38,180 +116,307 @@
   display: none;
 }
 
-/* ============================================================
-   Modo noche (clase `dark` en <html>, ver src/utils/theme.ts)
-   ------------------------------------------------------------
-   Estas reglas oscurecen las superficies de la paleta de la
-   clínica y los colores por defecto de Tailwind que usan las
-   vistas, sin tocar los componentes: fondo, tarjetas, bordes,
-   texto y campos de formulario. Los botones y acentos azules
-   (#2563EB) se conservan porque el texto blanco sobre ellos
-   sigue siendo legible (contraste 5.2:1).
-   ============================================================ */
-.dark {
-  color-scheme: dark;
-}
+@layer utilities {
+  /* ----------------------------------------------------------
+     Foco visible global (teclado). Antes: cero focus-visible
+     en toda la app. El anillo usa --foco: #1D4ED8 en claro
+     (6.70:1 sobre blanco) y #93C5FD en oscuro (8.11:1 sobre
+     la tarjeta, 4.84:1 sobre el azul del encabezado).
+     ---------------------------------------------------------- */
+  :where(a, button, input, select, textarea, summary, [tabindex], [role="button"], [role="menuitem"], [role="menuitemcheckbox"], [role="option"]):focus-visible {
+    outline: 3px solid var(--foco);
+    outline-offset: 2px;
+  }
 
-.dark html,
-.dark body {
-  background-color: #0F172A;
-  color: #F1F5F9;
-}
+  /* ----------------------------------------------------------
+     Base tipográfica 14px en pantallas principales.
+     text-xs ya es 14px desde tailwind.config.cjs; aquí se
+     suben los tamaños arbitrarios de 11–13px dentro de <main>
+     (texto de operación: etiquetas, datos, botones).
+     Excepciones acotadas, con evidencia de layout:
+       - text-[10px] (152 usos) y text-[9px] (17 usos) son en
+         su mayoría insignias y celdas densas del calendario
+         con truncate/ancho fijo; subirlos a 14px desborda la
+         celda. Se suben un escalón (12px y 11px) y quedan
+         pendientes de una pasada vista por vista.
+       - Los iconos material-symbols-outlined no se tocan:
+         su font-size es el tamaño del glifo, no texto.
+     Solo en pantalla: la impresión conserva sus tamaños.
+     ---------------------------------------------------------- */
+  @media screen {
+    main :where(.text-\[11px\], .text-\[12px\], .text-\[13px\]):not(.material-symbols-outlined) {
+      font-size: 14px;
+    }
+    main :where(.text-\[10px\]):not(.material-symbols-outlined) {
+      font-size: 12px;
+    }
+    main :where(.text-\[9px\]):not(.material-symbols-outlined) {
+      font-size: 11px;
+    }
+  }
 
-/* Fondos de la paleta de la clínica */
-.dark .bg-surface,
-.dark .bg-surface-container-low,
-.dark .bg-background {
-  background-color: #0F172A;
-}
-.dark .bg-surface-container-lowest,
-.dark .bg-surface-container,
-.dark .bg-surface-bright,
-.dark .bg-surface-variant,
-.dark .bg-white,
-.dark .bg-slate-100,
-.dark .bg-gray-100 {
-  background-color: #1E293B;
-}
-.dark .bg-surface-container-high,
-.dark .bg-surface-container-highest,
-.dark .bg-primary-fixed,
-.dark .bg-secondary-fixed,
-.dark .bg-secondary-container,
-.dark .bg-blue-100 {
-  background-color: #1E3A5F;
-}
-.dark .bg-tertiary-fixed {
-  background-color: #334155;
-}
-.dark .bg-tertiary-fixed-dim {
-  background-color: #475569;
-}
-.dark .bg-tertiary-container {
-  background-color: #1E293B;
-}
-.dark .bg-primary-container {
-  background-color: #172554;
-}
-.dark .bg-error-container,
-.dark .bg-red-100 {
-  background-color: #450A0A;
-}
-.dark .bg-green-100 {
-  background-color: #14532D;
-}
-.dark .bg-amber-100 {
-  background-color: #451A03;
-}
+  /* ----------------------------------------------------------
+     Contraste en modo claro: grises y colores de texto que
+     no llegaban a 4.5:1 sobre blanco/superficies claras.
+     Los selectores usan :where() para no ganarle a variantes
+     explícitas (hover:, dark:) de los componentes.
+       slate-400 #94A3B8 2.56:1 -> --texto-apagado 5.93:1
+       slate-500 #64748B 4.34:1 sobre slate-100 -> 5.42:1
+       emerald-600 3.77:1 -> emerald-700 #047857 5.48:1
+       amber-600   3.19:1 -> amber-700   #B45309 5.02:1
+       sky-600     4.10:1 -> sky-700     #0369A1 5.93:1
+       green-600   3.30:1 -> green-700   #15803D 5.02:1
+       #27AE60     2.87:1 -> #1E8449             4.72:1
+       #E65100     3.79:1 -> #BF360C             5.60:1
+       #D35400     4.17:1 -> #A04000             6.51:1
+     Botones con texto blanco sobre fondo de color:
+       bg-emerald-600 3.77:1 -> #047857 5.48:1
+       bg-amber-500   2.15:1 -> #B45309 5.02:1
+       bg-[#27AE60]   2.87:1 -> #1E8449 4.72:1
+       bg-[#25D366]   1.98:1 -> #0E7A5F 5.29:1 (WhatsApp)
+     ---------------------------------------------------------- */
+  :where(:root:not(.dark)) :where(
+    .text-slate-400, .text-gray-400,
+    .text-slate-500, .text-gray-500, .text-outline
+  ) {
+    color: var(--texto-apagado);
+  }
+  :where(:root:not(.dark)) .text-emerald-600 { color: #047857; }
+  :where(:root:not(.dark)) .text-green-600 { color: #15803D; }
+  :where(:root:not(.dark)) .text-amber-600 { color: #B45309; }
+  :where(:root:not(.dark)) .text-sky-600 { color: #0369A1; }
+  :where(:root:not(.dark)) .text-\[\#27AE60\] { color: #1E8449; }
+  :where(:root:not(.dark)) .text-\[\#E65100\] { color: #BF360C; }
+  :where(:root:not(.dark)) .text-\[\#D35400\] { color: #A04000; }
+  :where(:root:not(.dark)) .bg-emerald-600 { background-color: #047857; }
+  :where(:root:not(.dark)) .bg-amber-500 { background-color: #B45309; }
+  :where(:root:not(.dark)) .bg-\[\#27AE60\] { background-color: #1E8449; }
+  :where(:root:not(.dark)) .hover\:bg-\[\#219653\]:hover { background-color: #196F3D; }
+  :where(:root:not(.dark)) .bg-\[\#25D366\] { background-color: #0E7A5F; }
+  :where(:root:not(.dark)) .hover\:bg-\[\#1EBE5D\]:hover { background-color: #0B6E4F; }
 
-/* Fondos al pasar el cursor (variantes hover de la paleta) */
-.dark .hover\:bg-surface-container-high:hover {
-  background-color: #334155;
-}
-.dark .hover\:bg-surface-container:hover,
-.dark .hover\:bg-surface-container-low:hover {
-  background-color: #1E293B;
-}
-.dark .hover\:bg-error-container\/30:hover {
-  background-color: rgb(69 10 10 / 0.3);
-}
+  /* ==========================================================
+     Modo noche (clase `dark` en <html>, ver src/utils/theme.ts)
+     ----------------------------------------------------------
+     Oscurece las superficies de la paleta clínica y los
+     colores por defecto de Tailwind que usan las vistas, sin
+     tocar los componentes. Huecos cerrados en esta pasada
+     (antes quedaban claros en oscuro con texto aclarado =
+     ilegibles): bg-slate-50 (54 usos) y sus opacidades,
+     bg-slate-200/300, bg-purple-50/100/200 (66 usos),
+     bg-red-50, bg-emerald-50, bg-amber-50, bg-rose-50/100,
+     bg-blue-50, bg-sky-50/100, bg-green-50, fondos claros
+     arbitrarios (#E8F5E9, #FDEDEC, #FAF5FF, #F0FDF4,
+     #EFF6FF, #FEF9E7, #FFF3E0, #F4EBFC, #C8E6C9), textos
+     oscuros de estado (emerald/amber/red/rose/sky/purple
+     600–950, text-[#1E40AF] con 103 usos, text-[#2563EB],
+     text-[#27AE60], text-[#C0392B]), bordes de color
+     100–300, divide-slate-100 y variantes hover:.
+     Los botones azules (#2563EB) se conservan: blanco sobre
+     ellos es 5.17:1. Las variantes dark: explícitas de un
+     componente ganan sobre este parche (:where = sin peso).
+     ========================================================== */
 
-/* Texto de la paleta de la clínica */
-.dark .text-on-surface,
-.dark .text-on-tertiary-fixed,
-.dark .text-slate-800,
-.dark .text-gray-800 {
-  color: #F1F5F9;
-}
-.dark .text-on-surface-variant,
-.dark .text-on-tertiary-fixed-variant,
-.dark .text-on-tertiary-container,
-.dark .text-slate-600,
-.dark .text-gray-600 {
-  color: #CBD5E1;
-}
-.dark .text-slate-500,
-.dark .text-gray-500,
-.dark .text-outline {
-  color: #94A3B8;
-}
-.dark .text-slate-700,
-.dark .text-gray-700 {
-  color: #E2E8F0;
-}
-.dark .text-slate-900,
-.dark .text-gray-900 {
-  color: #F8FAFC;
-}
-/* Azules oscuros de la paleta -> azules claros para seguir legibles */
-.dark .text-primary,
-.dark .text-secondary {
-  color: #60A5FA;
-}
-.dark .text-on-primary-fixed-variant {
-  color: #93C5FD;
-}
-.dark .text-on-primary-fixed,
-.dark .text-on-secondary-fixed {
-  color: #DBEAFE;
-}
-.dark .text-on-secondary-container,
-.dark .text-on-secondary-fixed-variant {
-  color: #BFDBFE;
-}
-.dark .text-on-error-container {
-  color: #FECACA;
-}
-.dark .text-error,
-.dark .text-red-600,
-.dark .text-red-700 {
-  color: #F87171;
-}
-.dark .text-green-600,
-.dark .text-green-700 {
-  color: #4ADE80;
-}
-.dark .text-amber-600,
-.dark .text-amber-700 {
-  color: #FBBF24;
-}
+  /* Fondos neutros y de la paleta clínica */
+  :where(.dark) :where(
+    .bg-surface, .bg-surface-container-low, .bg-background
+  ) { background-color: var(--superficie); }
+  :where(.dark) :where(
+    .bg-slate-50, .bg-slate-50\/50, .bg-slate-50\/70, .bg-slate-50\/90
+  ) { background-color: var(--superficie-suave); }
+  :where(.dark) :where(
+    .bg-surface-container-lowest, .bg-surface-container,
+    .bg-surface-bright, .bg-surface-variant,
+    .bg-white, .bg-slate-100, .bg-slate-100\/80, .bg-gray-100
+  ) { background-color: var(--superficie-tarjeta); }
+  :where(.dark) :where(
+    .bg-surface-container-high, .bg-surface-container-highest,
+    .bg-primary-fixed, .bg-secondary-fixed, .bg-secondary-container,
+    .bg-blue-100, .bg-blue-200, .bg-slate-200
+  ) { background-color: var(--superficie-elevada); }
+  :where(.dark) :where(
+    .bg-tertiary-fixed, .bg-slate-300
+  ) { background-color: var(--superficie-alta); }
+  :where(.dark) .bg-tertiary-fixed-dim { background-color: #475569; }
+  :where(.dark) .bg-tertiary-container { background-color: var(--superficie-tarjeta); }
+  :where(.dark) :where(.bg-primary-container, .bg-blue-50, .bg-\[\#EFF6FF\]) {
+    background-color: #172554;
+  }
 
-/* Bordes de la paleta y por defecto */
-.dark .border-outline-variant,
-.dark .border-slate-200,
-.dark .border-gray-200 {
-  border-color: #334155;
-}
-.dark .border-outline,
-.dark .border-slate-300,
-.dark .border-gray-300 {
-  border-color: #475569;
-}
-.dark .divide-outline-variant > :not([hidden]) ~ :not([hidden]) {
-  border-color: #334155;
-}
-.dark .border-white\/60 {
-  border-color: rgb(255 255 255 / 0.2);
-}
+  /* Fondos de estado (tintes claros -> tintes oscuros) */
+  :where(.dark) :where(
+    .bg-error-container, .bg-red-50, .bg-red-50\/50, .bg-red-50\/80,
+    .bg-red-50\/90, .bg-red-100, .bg-red-100\/60, .bg-\[\#FDEDEC\]
+  ) { background-color: #450A0A; }
+  :where(.dark) :where(.bg-red-200, .bg-red-300) { background-color: #7F1D1D; }
+  :where(.dark) :where(
+    .bg-emerald-50, .bg-emerald-50\/50, .bg-emerald-50\/80, .bg-emerald-50\/90,
+    .bg-emerald-100, .bg-emerald-100\/60, .bg-emerald-100\/70,
+    .bg-\[\#E8F5E9\], .bg-\[\#F0FDF4\], .bg-\[\#C8E6C9\]
+  ) { background-color: #064E3B; }
+  :where(.dark) .bg-emerald-200 { background-color: #065F46; }
+  :where(.dark) :where(.bg-green-50, .bg-green-100) { background-color: #14532D; }
+  :where(.dark) :where(
+    .bg-amber-50, .bg-amber-50\/50, .bg-amber-50\/60, .bg-amber-50\/90,
+    .bg-amber-100, .bg-amber-100\/60, .bg-\[\#FEF9E7\], .bg-\[\#FFF3E0\]
+  ) { background-color: #451A03; }
+  :where(.dark) .bg-amber-200 { background-color: #78350F; }
+  :where(.dark) :where(
+    .bg-purple-50, .bg-purple-50\/30, .bg-purple-50\/40, .bg-purple-50\/50,
+    .bg-purple-50\/60, .bg-purple-50\/70, .bg-purple-50\/80, .bg-purple-50\/90,
+    .bg-purple-100, .bg-purple-100\/60, .bg-purple-100\/70, .bg-purple-100\/80,
+    .bg-\[\#FAF5FF\], .bg-\[\#F4EBFC\]
+  ) { background-color: #3B0764; }
+  :where(.dark) .bg-purple-200 { background-color: #4C1D95; }
+  :where(.dark) :where(.bg-rose-50, .bg-rose-100) { background-color: #4C0519; }
+  :where(.dark) :where(.bg-sky-50, .bg-sky-100) { background-color: #082F49; }
+  /* Botones de color con texto blanco: mismo oscurecimiento que en claro. */
+  :where(.dark) .bg-emerald-600 { background-color: #047857; }
+  :where(.dark) .bg-amber-500 { background-color: #B45309; }
+  :where(.dark) .bg-\[\#27AE60\] { background-color: #1E8449; }
+  :where(.dark) .hover\:bg-\[\#219653\]:hover { background-color: #196F3D; }
+  :where(.dark) .bg-\[\#25D366\] { background-color: #0E7A5F; }
+  :where(.dark) .hover\:bg-\[\#1EBE5D\]:hover { background-color: #0B6E4F; }
 
-/* Tablas */
-.dark table,
-.dark th,
-.dark td {
-  border-color: #334155;
-}
+  /* Fondos al pasar el cursor */
+  :where(.dark) .hover\:bg-surface-container-high:hover { background-color: var(--superficie-alta); }
+  :where(.dark) :where(
+    .hover\:bg-surface-container:hover, .hover\:bg-surface-container-low:hover,
+    .hover\:bg-slate-50:hover, .hover\:bg-slate-100:hover, .hover\:bg-slate-100\/80:hover
+  ) { background-color: #2A3B57; }
+  :where(.dark) :where(
+    .hover\:bg-slate-200:hover, .hover\:bg-slate-300:hover
+  ) { background-color: var(--superficie-alta); }
+  :where(.dark) .hover\:bg-error-container\/30:hover { background-color: rgb(69 10 10 / 0.3); }
+  :where(.dark) :where(
+    .hover\:bg-purple-50:hover, .hover\:bg-purple-50\/40:hover,
+    .hover\:bg-purple-50\/50:hover, .hover\:bg-purple-50\/60:hover,
+    .hover\:bg-purple-50\/70:hover, .hover\:bg-purple-100:hover
+  ) { background-color: #4C1D95; }
+  :where(.dark) .hover\:bg-purple-200:hover { background-color: #5B21B6; }
+  :where(.dark) :where(
+    .hover\:bg-red-50:hover, .hover\:bg-red-100:hover
+  ) { background-color: #7F1D1D; }
+  :where(.dark) .hover\:bg-red-200:hover { background-color: #991B1B; }
+  :where(.dark) :where(
+    .hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover
+  ) { background-color: #065F46; }
+  :where(.dark) .hover\:bg-emerald-200:hover { background-color: #047857; }
+  :where(.dark) :where(
+    .hover\:bg-rose-50:hover, .hover\:bg-rose-100:hover
+  ) { background-color: #881337; }
+  :where(.dark) .hover\:bg-amber-50:hover { background-color: #78350F; }
 
-/* Campos de formulario */
-.dark input:not([type="checkbox"]):not([type="radio"]),
-.dark select,
-.dark textarea {
-  background-color: #1E293B;
-  color: #F1F5F9;
-  border-color: #475569;
-}
-.dark input::placeholder,
-.dark textarea::placeholder {
-  color: #94A3B8;
+  /* Texto neutro y de la paleta clínica */
+  :where(.dark) :where(
+    .text-on-surface, .text-on-tertiary-fixed,
+    .text-slate-800, .text-gray-800, .text-slate-900, .text-gray-900
+  ) { color: var(--texto); }
+  :where(.dark) :where(.text-slate-700, .text-gray-700) { color: #E2E8F0; }
+  :where(.dark) :where(
+    .text-on-surface-variant, .text-on-tertiary-fixed-variant,
+    .text-on-tertiary-container, .text-slate-600, .text-gray-600
+  ) { color: var(--texto-secundario); }
+  :where(.dark) :where(
+    .text-slate-400, .text-gray-400,
+    .text-slate-500, .text-gray-500, .text-outline
+  ) { color: var(--texto-apagado); }
+  :where(.dark) :where(
+    .hover\:text-slate-600:hover, .hover\:text-slate-700:hover,
+    .hover\:text-slate-800:hover, .hover\:text-slate-900:hover
+  ) { color: var(--texto); }
+
+  /* Azules oscuros -> azules claros legibles */
+  :where(.dark) :where(
+    .text-primary, .text-secondary,
+    .text-\[\#2563EB\], .text-\[\#1D4ED8\]
+  ) { color: var(--acento); }
+  :where(.dark) :where(
+    .text-on-primary-fixed-variant, .text-blue-700, .text-blue-900,
+    .text-\[\#1E40AF\]
+  ) { color: var(--acento-suave); }
+  :where(.dark) :where(.text-on-primary-fixed, .text-on-secondary-fixed) { color: #DBEAFE; }
+  :where(.dark) :where(
+    .text-on-secondary-container, .text-on-secondary-fixed-variant
+  ) { color: #BFDBFE; }
+
+  /* Texto de estado oscuro -> claro legible sobre tintes oscuros */
+  :where(.dark) .text-on-error-container { color: #FECACA; }
+  :where(.dark) :where(
+    .text-error, .text-red-600, .text-red-700, .text-red-800, .text-red-900,
+    .hover\:text-red-600:hover, .hover\:text-red-700:hover
+  ) { color: #FCA5A5; }
+  :where(.dark) :where(
+    .text-emerald-600, .text-emerald-700, .text-emerald-800,
+    .text-emerald-900, .text-emerald-950, .text-\[\#27AE60\], .text-\[\#1B5E20\],
+    .hover\:text-emerald-700:hover
+  ) { color: #6EE7B7; }
+  :where(.dark) :where(.text-green-600, .text-green-700, .text-green-800, .text-green-900) {
+    color: #86EFAC;
+  }
+  :where(.dark) :where(
+    .text-amber-600, .text-amber-700, .text-amber-800,
+    .text-amber-900, .text-amber-950
+  ) { color: #FCD34D; }
+  :where(.dark) :where(
+    .text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900,
+    .hover\:text-purple-900:hover
+  ) { color: #D8B4FE; }
+  :where(.dark) :where(
+    .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900,
+    .hover\:text-rose-700:hover
+  ) { color: #FDA4AF; }
+  :where(.dark) :where(.text-sky-600, .text-sky-800, .text-sky-900) { color: #7DD3FC; }
+  :where(.dark) .text-\[\#C0392B\] { color: #F1948A; }
+  :where(.dark) :where(.text-\[\#E65100\], .text-\[\#D35400\]) { color: #F0B27A; }
+
+  /* Bordes */
+  :where(.dark) :where(
+    .border-outline-variant, .border-slate-100, .border-slate-200,
+    .border-slate-200\/80, .border-gray-200
+  ) { border-color: var(--borde); }
+  :where(.dark) :where(
+    .border-outline, .border-slate-300, .border-gray-300
+  ) { border-color: var(--borde-fuerte); }
+  :where(.dark) :where(
+    .divide-outline-variant, .divide-slate-100
+  ) > :not([hidden]) ~ :not([hidden]) { border-color: var(--borde); }
+  :where(.dark) .border-white\/60 { border-color: rgb(255 255 255 / 0.2); }
+  :where(.dark) :where(
+    .border-purple-100, .border-purple-100\/50, .border-purple-100\/60,
+    .border-purple-100\/70, .border-purple-100\/80, .border-purple-200,
+    .border-purple-200\/80, .border-purple-200\/90, .border-purple-300,
+    .border-purple-300\/40, .border-\[\#D2B3EA\]
+  ) { border-color: #5B21B6; }
+  :where(.dark) :where(
+    .border-red-200, .border-red-200\/60, .border-red-300, .border-red-400
+  ) { border-color: #991B1B; }
+  :where(.dark) :where(
+    .border-emerald-200, .border-emerald-200\/60, .border-emerald-200\/80,
+    .border-emerald-300, .border-emerald-400, .border-green-200, .border-green-300
+  ) { border-color: #047857; }
+  :where(.dark) :where(
+    .border-amber-200, .border-amber-200\/80, .border-amber-300
+  ) { border-color: #92400E; }
+  :where(.dark) :where(.border-rose-200, .border-rose-300) { border-color: #9F1239; }
+  :where(.dark) :where(.border-sky-200, .border-sky-300) { border-color: #0369A1; }
+  :where(.dark) :where(.border-blue-100, .border-blue-200) { border-color: #1D4ED8; }
+  :where(.dark) .border-\[\#1E40AF\] { border-color: #3B82F6; }
+  :where(.dark) .border-\[\#27AE60\] { border-color: #059669; }
+
+  /* Tablas */
+  :where(.dark) :where(table, th, td) { border-color: var(--borde); }
+
+  /* Campos de formulario */
+  :where(.dark) :where(
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea
+  ) {
+    background-color: var(--superficie-tarjeta);
+    color: var(--texto);
+    border-color: var(--borde-fuerte);
+  }
+  :where(.dark) :where(input, textarea)::placeholder { color: var(--texto-apagado); }
+  :where(.dark) .placeholder\:text-outline::placeholder { color: var(--texto-apagado); }
 }
 
 @media print {
@@ -233,6 +438,15 @@
   body > *:not(#root),
   header, nav, sidebar, aside, .print\:hidden, [role="navigation"] {
     display: none !important;
+  }
+
+  /* La base 14px es de pantalla: el papel conserva el tamaño
+     compacto de recibos y recetas (text-xs vuelve a 12px). */
+  #printable-receipt-area .text-xs,
+  #printable-prescription-area .text-xs,
+  .printable-area .text-xs {
+    font-size: 12px !important;
+    line-height: 16px !important;
   }
 
   /* Asegurar visualización limpia del contenedor imprimible */

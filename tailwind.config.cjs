@@ -85,14 +85,22 @@ module.exports = {
         "label-md": ["Inter", "sans-serif"],
         "body-lg": ["Inter", "sans-serif"]
       },
+      // Base tipográfica 14px: el texto de operación diaria no baja de
+      // 14px. text-xs (788 usos: botones, tablas, etiquetas) sube de
+      // 12px a 14px; label-md igual. label-sm queda en 12px solo para
+      // microetiquetas. Los tamaños arbitrarios de 11–13px dentro de
+      // <main> se suben a 14px en src/index.css (con excepciones
+      // acotadas para insignias de 9–10px). La impresión restaura
+      // text-xs a 12px en las áreas imprimibles (ver index.css).
       fontSize: {
+        "xs": ["14px", { lineHeight: "20px" }],
         "headline-sm": ["20px", { lineHeight: "28px", fontWeight: "600" }],
-        "label-sm": ["11px", { lineHeight: "14px", fontWeight: "500" }],
+        "label-sm": ["12px", { lineHeight: "16px", fontWeight: "500" }],
         "body-md": ["14px", { lineHeight: "20px", fontWeight: "400" }],
         "headline-lg-mobile": ["24px", { lineHeight: "30px", fontWeight: "600" }],
         "headline-md": ["24px", { lineHeight: "32px", fontWeight: "600" }],
         "display-lg": ["28px", { lineHeight: "36px", letterSpacing: "-0.01em", fontWeight: "600" }],
-        "label-md": ["12px", { lineHeight: "16px", letterSpacing: "0.02em", fontWeight: "500" }],
+        "label-md": ["14px", { lineHeight: "20px", letterSpacing: "0.02em", fontWeight: "500" }],
         "body-lg": ["16px", { lineHeight: "24px", fontWeight: "400" }]
       }
     }

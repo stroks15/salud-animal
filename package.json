@@ -11,6 +11,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@radix-ui/react-dropdown-menu": "^2.3.1",
     "@supabase/supabase-js": "^2.112.4",
     "html2pdf.js": "^0.14.0",
     "lucide-react": "^1.45.0",

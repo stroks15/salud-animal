@@ -50,28 +50,20 @@ import {
   hasReminderForAppointment,
 } from '../domain/services/reminderService';
 import { normalizeMxPhone } from '../domain/services/whatsappSyncService';
+import { cargarAjustesClinica } from '../domain/services/ajustesService';
 import { formatChatTimestamp, extractMessageContent, resolveChatDisplayName, extractPhoneFromChat, getChatAvatarUrl } from '../utils/chatFormat';
 import { findClientForPhone, normalizePhoneForMatching } from '../utils/phoneMatcher';
 
-// Plantillas predefinidas de mensajes para veterinaria
-const PREDEFINED_TEMPLATES = [
-  {
-    title: '💉 Recordatorio de Vacuna',
-    text: 'Hola! Te escribimos de Salud Animal para recordarte que tu mascota tiene pendiente su vacunación este mes. Por favor contáctanos para coordinar un turno.'
-  },
-  {
-    title: '📅 Confirmación de Turno',
-    text: 'Hola! Confirmamos tu turno en Salud Animal para el día de hoy. Te esperamos a la hora programada.'
-  },
-  {
-    title: '🐾 Aviso de Retiro / Alta',
-    text: 'Hola! Te avisamos que tu mascota ya finalizó su atención/estética y está lista para ser retirada en la clínica.'
-  },
-  {
-    title: '📋 Consulta de Control',
-    text: 'Hola! ¿Cómo se encuentra tu mascota tras la consulta médica de los últimos días? Quedamos a disposición por cualquier duda.'
-  }
-];
+// Plantillas rápidas de WhatsApp: viven en la fuente única de ajustes
+// (src/config/ajustesClinica.ts, español mexicano) y se leen del borrador
+// local vigente de este dispositivo cada vez que se abre el menú, para
+// que lo editado en Ajustes se vea sin recargar la página.
+function obtenerPlantillasRapidas() {
+  return cargarAjustesClinica().ajustes.whatsapp.plantillas.map((plantilla) => ({
+    title: plantilla.titulo,
+    text: plantilla.texto
+  }));
+}
 
 // Estilo de fondo característico de WhatsApp Web (Fondo de garabatos/papel tapiz)
 const WHATSAPP_WALLPAPER_STYLE = {
@@ -1493,7 +1485,7 @@ export const ChatPage = ({ patientsList = /** @type {any[]} */ ([]), onOpenPatie
                           </button>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
-                          {PREDEFINED_TEMPLATES.map((tpl, i) => (
+                          {obtenerPlantillasRapidas().map((tpl, i) => (
                             <div
                               key={i}
                               onClick={() => {

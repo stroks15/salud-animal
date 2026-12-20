@@ -9,7 +9,8 @@ export const MODULE_SUBMODULE_MAP: Record<ActiveModule, string[]> = {
   cobros: ['nueva-facturacion', 'historial-cobros', 'caja-pos', 'conceptos-precios', 'reporte-trabajadores'],
   whatsapp: ['bandeja', 'simulador', 'recordatorios'],
   usuarios: ['usuarios'],
-  finanzas: ['resumen']
+  finanzas: ['resumen'],
+  ajustes: ['ajustes-clinica']
 };
 
 export function getDefaultSubmoduleForModule(module: ActiveModule): string {

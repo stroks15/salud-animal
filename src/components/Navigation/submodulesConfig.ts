@@ -54,6 +54,10 @@ export const getSubmodulesForModule = (activeModule: ActiveModule): SubmoduleCon
         { id: 'simulador', label: 'Simulador del bot', icon: 'smart_toy' },
         { id: 'recordatorios', label: 'Recordatorios', icon: 'notifications' },
       ];
+    case 'ajustes':
+      return [
+        { id: 'ajustes-clinica', label: 'Ajustes de la clínica', icon: 'settings' },
+      ];
     default:
       return [];
   }
