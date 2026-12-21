@@ -132,10 +132,10 @@ export const PrescriptionModal: React.FC<PrescriptionModalProps> = ({
   // cédula 1566897) solo se usa cuando el veterinario no tiene cédula
   // registrada en su perfil de trabajador (migración 0005).
   const vetNombrePie = vetName;
-  const vetCedulaPie = vetLicenseNumber || CLINICA_POS.veterinarioReferencia.cedula;
+  const vetCedulaPie = vetLicenseNumber || 'Sin cédula registrada';
   const vetCedulaNota = vetLicenseNumber
     ? ''
-    : ' (cédula de referencia del PDF oficial; registrar la del veterinario en su perfil)';
+    : ' (registrar la cédula del veterinario en su perfil)';
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-[70] flex items-start sm:items-center justify-center p-3 sm:p-md pt-6 sm:pt-10 animate-fade-in overflow-y-auto print:bg-white print:p-8 print:static print:block print:inset-auto print:backdrop-blur-none">

@@ -39,7 +39,6 @@ const MEDICAMENTOS_SEMILLA: MedicamentoCatalogo[] = [
   { id: 'semilla-enrofloxacino', nombre: 'Enrofloxacino 50 mg', principioActivo: 'Enrofloxacino', presentacion: 'Tabletas', concentracion: '50 mg', dosisHabitual: '5–10 mg/kg cada 24 h' },
   { id: 'semilla-doxiciclina', nombre: 'Doxiciclina 100 mg', principioActivo: 'Doxiciclina', presentacion: 'Tabletas', concentracion: '100 mg', dosisHabitual: '5–10 mg/kg cada 12 h' },
   { id: 'semilla-prednisolona', nombre: 'Prednisolona 5 mg', principioActivo: 'Prednisolona', presentacion: 'Tabletas', concentracion: '5 mg', dosisHabitual: '0.5–1 mg/kg cada 12 h' },
-  { id: 'semilla-paracetamol', nombre: 'Paracetamol 500 mg', principioActivo: 'Paracetamol', presentacion: 'Tabletas', concentracion: '500 mg', dosisHabitual: 'Solo bajo criterio veterinario' },
   { id: 'semilla-pamoato', nombre: 'Pamoato de pirantel', principioActivo: 'Pamoato de pirantel', presentacion: 'Suspensión oral', dosisHabitual: 'Según peso del paciente' },
   { id: 'semilla-pantoprazol', nombre: 'Pantoprazol 20 mg', principioActivo: 'Pantoprazol', presentacion: 'Tabletas', concentracion: '20 mg', dosisHabitual: '0.5–1 mg/kg cada 24 h' }
 ];
