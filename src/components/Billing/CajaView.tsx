@@ -1244,13 +1244,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
                       >
                         Confirmar cierre
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setCorteRevelado(false)}
-                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-xs cursor-pointer"
-                      >
-                        Volver
-                      </button>
+                      <span className="px-2 py-2.5 text-[11px] text-slate-500">Corte ciego: el contado ya no se puede editar tras revelar.</span>
                     </div>
                   </>
                 )

@@ -191,7 +191,7 @@ export const BASE_CONOCIMIENTO_COPILOTO: CopilotoDiferencial[] = [
     signos: ['esfuerzo al orinar', 'orina con sangre', 'orina fuera del arenero', 'disuria', 'hematuria', 'lamido genital'],
     tratamiento: [
       { principioActivo: 'Amoxicilina + ácido clavulánico', dosisMgKg: [12.5, 25], cadaHoras: 12, via: 'oral', notas: 'Si hay sospecha bacteriana. Descartar obstrucción uretral (urgencia en machos).' },
-      { principioActivo: 'Meloxicam', dosisMgKg: null, dosisFijaMg: [0.1, 0.1], cadaHoras: 24, via: 'oral', notas: 'Gato: dosis única habitual de 0.1 mg/kg. Analgesia de apoyo.' }
+      { principioActivo: 'Meloxicam', dosisMgKg: [0.1, 0.1], cadaHoras: 24, via: 'oral', notas: 'Gato: dosis única habitual de 0.1 mg/kg. Analgesia de apoyo.' }
     ] }
 ];
 

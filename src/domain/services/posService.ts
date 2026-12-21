@@ -174,7 +174,7 @@ export function agregarCargoACuenta(
   if (!cargo.descripcion.trim()) {
     throw new Error('El cargo necesita una descripción.');
   }
-  if (cargo.cantidad <= 0 || cargo.precioUnitario < 0) {
+  if (!Number.isFinite(cargo.cantidad) || !Number.isFinite(cargo.precioUnitario) || cargo.cantidad <= 0 || cargo.precioUnitario < 0) {
     throw new Error('Cantidad y precio del cargo deben ser mayores o iguales a cero.');
   }
   const nuevoCargo: PosCargo = {
@@ -226,7 +226,7 @@ export function registrarPagoEnCuenta(
     throw new Error('No se pueden registrar pagos en una cuenta cerrada o cancelada.');
   }
   const totales = calcularTotalesCuenta(cuenta);
-  if (pago.monto <= 0) {
+  if (!Number.isFinite(pago.monto) || pago.monto <= 0) {
     throw new Error('El monto del pago debe ser mayor a cero.');
   }
   if (pago.monto > totales.saldoPendiente) {
@@ -285,11 +285,11 @@ export function aplicarDescuentoEnCuenta(
   if (!(descuento.motivo || '').trim()) {
     throw new Error('El descuento o la cortesía requieren un motivo.');
   }
-  if (descuento.monto <= 0) {
+  if (!Number.isFinite(descuento.monto) || descuento.monto <= 0) {
     throw new Error('El monto del descuento debe ser mayor a cero.');
   }
   const totales = calcularTotalesCuenta(cuenta);
-  if (descuento.monto > totales.totalEsperado) {
+  if (descuento.monto > Math.max(totales.totalEsperado - totales.totalCobrado, 0)) {
     throw new Error('El descuento no puede ser mayor al total esperado de la cuenta.');
   }
   const nuevo: PosDescuento = {

@@ -173,3 +173,12 @@ describe('autopredicciones de síntomas y recomendaciones', () => {
     expect(evaluarCopilotoLocal({ paciente: { especie: 'Canino' }, sintomas: 'xyz sin coincidencia' }).diferenciales).toEqual([]);
   });
 });
+
+describe('auditoría 2026-12-21', () => {
+  it('meloxicam felino es mg/kg, no mg totales', () => {
+    const tratamientos = BASE_CONOCIMIENTO_COPILOTO.flatMap(d => d.tratamiento);
+    const meloxicam = tratamientos.find(t => t.principioActivo === 'Meloxicam' && t.notas.includes('Gato'));
+    expect(meloxicam?.dosisMgKg).toEqual([0.1, 0.1]);
+    expect(meloxicam?.dosisFijaMg).toBeUndefined();
+  });
+});
