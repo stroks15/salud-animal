@@ -8,7 +8,7 @@ import {
 describe('rbacService', () => {
   it('Administrador should have full access to all modules including cobros, finanzas and usuarios', () => {
     const modules = getAccessibleModules('Administrador');
-    expect(modules).toEqual(['inicio', 'pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'usuarios', 'whatsapp', 'proveedores', 'ajustes']);
+    expect(modules).toEqual(['inicio', 'pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'usuarios', 'whatsapp', 'proveedores', 'ajustes', 'profesional']);
 
     expect(canAccessModule('Administrador', 'cobros')).toBe(true);
     expect(canAccessModule('Administrador', 'proveedores')).toBe(true);
@@ -21,7 +21,7 @@ describe('rbacService', () => {
 
   it('Veterinario should access clinica, pacientes, AND cobros, but NOT peluqueria, proveedores, inventario or finanzas', () => {
     const modules = getAccessibleModules('Veterinario');
-    expect(modules).toEqual(['inicio', 'pacientes', 'clinica', 'cobros', 'whatsapp']);
+    expect(modules).toEqual(['inicio', 'pacientes', 'clinica', 'cobros', 'whatsapp', 'profesional']);
 
     expect(canAccessModule('Veterinario', 'clinica')).toBe(true);
     expect(canAccessModule('Veterinario', 'pacientes')).toBe(true);
@@ -36,7 +36,7 @@ describe('rbacService', () => {
 
   it('Recepcion (Luis) should access pacientes, peluqueria, inventario, cobros, finanzas, whatsapp y proveedores, but NOT clinica', () => {
     const modules = getAccessibleModules('Recepcion');
-    expect(modules).toEqual(['inicio', 'pacientes', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'whatsapp', 'proveedores']);
+    expect(modules).toEqual(['inicio', 'pacientes', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'whatsapp', 'proveedores', 'profesional']);
 
     expect(canAccessModule('Recepcion', 'peluqueria')).toBe(true);
     expect(canAccessModule('Recepcion', 'cobros')).toBe(true);

@@ -11,7 +11,8 @@ export const MODULE_SUBMODULE_MAP: Record<ActiveModule, string[]> = {
   whatsapp: ['bandeja', 'simulador', 'recordatorios'],
   usuarios: ['usuarios'],
   finanzas: ['resumen'],
-  ajustes: ['ajustes-clinica']
+  ajustes: ['ajustes-clinica'],
+  profesional: []
 };
 
 export function getDefaultSubmoduleForModule(module: ActiveModule): string {
