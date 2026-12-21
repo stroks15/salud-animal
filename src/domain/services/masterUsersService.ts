@@ -22,19 +22,40 @@ export const ETIQUETAS_ROL: Record<RolGestionable, string> = {
   recepcion: 'Recepción',
 };
 
-async function invocar<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('gestionar-usuarios', { body });
+const SIN_SESION = 'Tu sesión no está activa. Cierra sesión, vuelve a entrar como Dexterh4ck y reintenta.';
+
+async function mensajeError(error: any): Promise<string> {
+  const contexto = error?.context;
+  try {
+    const respuesta = contexto && typeof contexto.clone === 'function' ? contexto.clone() : contexto;
+    const payload = respuesta && typeof respuesta.json === 'function' ? await respuesta.json() : null;
+    if (payload?.error) return String(payload.error);
+  } catch { /* se usa el mensaje genérico */ }
+  if (/failed to send|fetch|not found|404/i.test(String(error?.message || ''))) {
+    return 'La gestión de usuarios en línea aún no está desplegada. Falta aplicar la migración 0007 y desplegar la función gestionar-usuarios.';
+  }
+  return error?.message || 'No se pudo gestionar usuarios en línea.';
+}
+
+function es401(error: any): boolean {
+  return error?.context?.status === 401 || error?.status === 401;
+}
+
+async function invocar<T>(body: Record<string, unknown>, reintento = false): Promise<T> {
+  const { data: sesionData } = await supabase.auth.getSession();
+  const token = sesionData?.session?.access_token;
+  if (!token) throw new Error(SIN_SESION);
+  const { data, error } = await supabase.functions.invoke('gestionar-usuarios', {
+    body,
+    headers: { Authorization: `Bearer ${token}` },
+  });
   if (error) {
-    const contexto = (error as any)?.context;
-    let mensaje = '';
-    try {
-      const payload = contexto && typeof contexto.json === 'function' ? await contexto.json() : null;
-      mensaje = payload?.error || '';
-    } catch { /* se usa el mensaje genérico */ }
-    if (!mensaje && /failed to send|fetch|not found|404/i.test(String(error.message || ''))) {
-      mensaje = 'La gestión de usuarios en línea aún no está desplegada. Falta aplicar la migración 0007 y desplegar la función gestionar-usuarios.';
+    if (es401(error) && !reintento) {
+      const { data: refrescada } = await supabase.auth.refreshSession();
+      if (!refrescada?.session?.access_token) throw new Error(SIN_SESION);
+      return invocar<T>(body, true);
     }
-    throw new Error(mensaje || error.message || 'No se pudo gestionar usuarios en línea.');
+    throw new Error(await mensajeError(error));
   }
   if (!data?.ok) throw new Error(data?.error || 'No se pudo gestionar usuarios en línea.');
   return data as T;
