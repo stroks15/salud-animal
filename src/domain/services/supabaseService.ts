@@ -220,6 +220,7 @@ export function mapRowToProduct(row: any): Product {
     minStock: Number(row.minStock ?? row.min_stock ?? 0),
     price: Number(row.price ?? 0),
     barcode: row.barcode || undefined,
+    expiryDate: row.expiryDate || row.expiry_date || row.fecha_caducidad || undefined,
     priceLastUpdated: row.priceLastUpdated || row.price_last_updated ? String(row.priceLastUpdated || row.price_last_updated) : undefined,
     updateFrequencyDays: Number(row.updateFrequencyDays ?? row.update_frequency_days ?? 30)
   };

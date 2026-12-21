@@ -3,6 +3,8 @@ import type { BillReceipt, ExpenseRecord, MedicalAppointment, Patient, Product, 
 import type { PosCuenta } from '../../domain/posTypes';
 import { resumirTableroDiario } from '../../domain/services/tableroDiarioService';
 import { obtenerCuentasAbiertasPos } from '../../domain/services/posSupabase';
+import { estadoCaducidad } from '../../domain/services/herramientasClinicas';
+import { Modulos0010Panel } from './Modulos0010Panel';
 import type { ActiveModule } from '../Navigation/Sidebar';
 
 interface Props {
@@ -38,11 +40,16 @@ export const TableroDiarioView: React.FC<Props> = (props) => {
     recibos: props.receipts,
     gastos: props.expenses,
   }), [fecha, props]);
+  const caducidad = props.products.map((p) => estadoCaducidad(p.expiryDate, fecha));
+  const vencidos = caducidad.filter((e) => e === 'vencido').length;
+  const porVencer = caducidad.filter((e) => e === 'por_vencer').length;
+  const conDatoCaducidad = caducidad.filter((e) => e !== 'sin_dato').length;
   const adeudo = cuentas.reduce((suma, cuenta) => suma + Math.max(0, cuenta.totalEsperado - cuenta.totalCobrado), 0);
   const tarjetas = [
     { titulo: 'Citas de hoy', valor: String(resumen.citasHoy.length), detalle: resumen.proximaCita ? `Próxima ${resumen.proximaCita.time} · ${resumen.citasSinConfirmar} sin confirmar` : 'Sin citas pendientes', modulo: 'clinica' as ActiveModule, alerta: resumen.citasSinConfirmar > 0 },
     { titulo: 'Vacunas por atender', valor: String(resumen.vacunasVencidas + resumen.vacunasProximas), detalle: `${resumen.vacunasVencidas} vencidas/faltantes · ${resumen.vacunasProximas} próximas`, modulo: 'pacientes' as ActiveModule, alerta: resumen.vacunasVencidas > 0 },
     { titulo: 'Inventario en alerta', valor: String(resumen.stockBajo.length + resumen.sinStock.length), detalle: `${resumen.sinStock.length} sin stock · ${resumen.stockBajo.length} en stock bajo`, modulo: 'inventario' as ActiveModule, alerta: resumen.sinStock.length > 0 },
+    { titulo: 'Caducidad de inventario', valor: conDatoCaducidad ? String(vencidos + porVencer) : '—', detalle: conDatoCaducidad ? `${vencidos} vencidos · ${porVencer} por vencer en 30 días` : 'Sin fechas de caducidad capturadas; lotes/FEFO en migración 0010 propuesta', modulo: 'inventario' as ActiveModule, alerta: vencidos > 0 },
     { titulo: 'Cuentas abiertas', valor: cuentasError ? '—' : String(cuentas.length), detalle: cuentasError ? 'No se pudieron leer de Caja' : `Adeudo ${dinero(adeudo)}`, modulo: 'cobros' as ActiveModule, alerta: adeudo > 0 },
     { titulo: 'Balance de hoy', valor: dinero(resumen.balanceHoy), detalle: `Ingresos ${dinero(resumen.ingresosHoy)} · Gastos ${dinero(resumen.gastosHoy)}`, modulo: 'finanzas' as ActiveModule, alerta: resumen.balanceHoy < 0 },
     { titulo: 'Alertas internas', valor: String(props.internalAlertsCount), detalle: resumen.pacientesCirugia.length ? `${resumen.pacientesCirugia.length} paciente(s) en cirugía/recuperación` : 'Sin pacientes en cirugía', modulo: 'clinica' as ActiveModule, alerta: props.internalAlertsCount > 0 },
@@ -75,6 +82,7 @@ export const TableroDiarioView: React.FC<Props> = (props) => {
           </ul>
         )}
       </div>
+      <Modulos0010Panel />
       <p className="mt-3 text-xs opacity-60">Caducidad por lote, hospitalización con medicación programada, laboratorio estructurado y CFDI requieren modelo nuevo; quedan como propuesta separada, no se simulan aquí.</p>
     </section>
   );

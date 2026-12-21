@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Product, ProductCategory, ServiceCatalogItem, SupplierBill } from '../../domain/types';
+import { EscanerCodigoBarras } from '../Common/DictadoYEscaner';
 
 import { updateServicePrice, toggleServiceStatus, getPriceUpdateStatusInfo, applyBulkInflationToServices } from '../../domain/services/serviceCatalogService';
 import { applyBulkInflationToProducts } from '../../domain/services/inventoryService';
@@ -525,10 +526,11 @@ export const StockControlView: React.FC<StockControlViewProps> = ({
                     setSearchQuery(e.target.value);
                     setProductPage(1);
                   }}
-                  placeholder="Buscar por nombre..."
+                  placeholder="Buscar por nombre, SKU o código de barras..."
                   className="bg-transparent text-xs text-on-surface outline-none w-full font-medium"
                 />
               </div>
+              <EscanerCodigoBarras onCodigo={(codigo) => { setSearchQuery(codigo); setProductPage(1); }} />
 
               <div className="flex items-center gap-xs overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
                 {categories.map((cat) => {

@@ -13,6 +13,7 @@ import { avisar, datosDeEjemploActivos } from '../../domain/services/avisos';
 import { loadSavedUserSession } from '../../domain/services/authService';
 import { ConsultaCopilotoPanel, type ProximaCitaElegida } from './ConsultaCopilotoPanel';
 import { TextoPredictivo } from '../Common/TextoPredictivo';
+import { DictadoVozBoton } from '../Common/DictadoYEscaner';
 import {
   SUGERENCIAS_RECOMENDACIONES,
   SUGERENCIAS_SINTOMAS,
@@ -443,6 +444,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
               placeholder="Escriba y elija sugerencias: vómito, diarrea, tos, letargo..."
               className="w-full bg-surface-container border border-outline-variant/80 text-on-surface font-body-md text-sm p-md rounded-xl outline-none transition-all focus:bg-surface focus:ring-2 focus:ring-secondary placeholder:text-on-surface-variant/70 font-normal leading-relaxed shadow-xs"
             />
+            <DictadoVozBoton etiqueta="síntomas" onTexto={(txt) => setSintomas((v) => v ? `${v}, ${txt}` : txt)} />
           </div>
           <div className="flex flex-col gap-1">
             <label className="font-label-md text-xs text-primary font-semibold">
@@ -458,6 +460,7 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
               placeholder="Escriba y elija sugerencias: reposo, dieta, signos de alarma..."
               className="w-full bg-surface-container border border-outline-variant/80 text-on-surface font-body-md text-sm p-md rounded-xl outline-none transition-all focus:bg-surface focus:ring-2 focus:ring-secondary placeholder:text-on-surface-variant/70 font-normal leading-relaxed shadow-xs"
             />
+            <DictadoVozBoton etiqueta="recomendaciones" onTexto={(txt) => setRecomendaciones((v) => v ? `${v}. ${txt}` : txt)} />
           </div>
         </div>
 
