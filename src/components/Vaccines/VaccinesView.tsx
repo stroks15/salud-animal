@@ -15,6 +15,7 @@ import { getRecentOrFilteredPatients } from '../../domain/services/patientServic
 import { normalizeMxPhone } from '../../domain/services/whatsappSyncService';
 import { AppConfirmModal } from '../Common/AppConfirmModal';
 import { formatDate } from '../../utils/dateUtils';
+import html2pdf from 'html2pdf.js';
 
 interface VaccinesViewProps {
   patients?: Patient[];
@@ -493,6 +494,19 @@ export const VaccinesView: React.FC<VaccinesViewProps> = ({
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={() => {
+                const dosis = vaccineDoses.filter((d) => d.patientId === activePatient.id);
+                const el = document.createElement('div');
+                el.innerHTML = `<div style="font-family:sans-serif;padding:24px;color:#111"><h1>Carnet de vacunación</h1><p><strong>Clínica Veterinaria Salud Animal</strong> · José Bernardo Couto 226, Nezahualcóyotl · Tel. 55 7958 0706</p><p>Paciente: <strong>${activePatient.name}</strong> · ${activePatient.species} · ${activePatient.breed} · Tutor: ${activePatient.ownerName}</p><table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>Vacuna</th><th>Aplicación</th><th>Próxima / vence</th><th>Lote</th><th>Veterinario</th></tr>${dosis.map((d) => `<tr><td>${d.vaccineName}</td><td>${d.applicationDate}</td><td>${d.expirationDate}</td><td>${d.batch || ''}</td><td>${d.vetName}</td></tr>`).join('') || '<tr><td colspan="5">Sin dosis registradas</td></tr>'}</table></div>`;
+                void html2pdf().set({ margin: 10, filename: `Carnet-vacunas-${activePatient.name}.pdf`, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(el).save();
+              }}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl font-label-md text-xs flex items-center gap-1.5 shadow-sm font-semibold cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">picture_as_pdf</span>
+              <span>Carnet PDF</span>
+            </button>
             <button
               onClick={() => setShowRegisterModal(true)}
               className="bg-[#2563EB] hover:bg-[#1D4ED8] text-white px-4 py-2.5 rounded-xl font-label-md text-xs flex items-center gap-1.5 transition-colors shadow-sm font-semibold cursor-pointer"

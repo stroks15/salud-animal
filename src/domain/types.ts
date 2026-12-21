@@ -201,6 +201,7 @@ export interface Product {
   minStock: number;
   price: number;
   barcode?: string;
+  expiryDate?: string; // fecha de caducidad si la base la trae
   priceLastUpdated?: string; // YYYY-MM-DD
   updateFrequencyDays?: number; // Frecuencia de actualización recomendada en días
 }

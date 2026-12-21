@@ -3,6 +3,7 @@ import { TutorAccountMovement, BillReceipt, PaymentMethod } from '../../domain/t
 import { formatDate } from '../../utils/dateUtils';
 import { openPrivateFile } from '../../domain/services/privateStorageService';
 import html2pdf from 'html2pdf.js';
+import { formatearTicket } from '../../domain/services/herramientasClinicas';
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   efectivo: 'Efectivo',
@@ -30,6 +31,23 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
   const payment = movement.payment;
 
   const handlePrint = () => { window.print(); };
+  const imprimirTicket = (anchoMm: 58 | 80) => {
+    const texto = formatearTicket([
+      'Clínica Veterinaria Salud Animal',
+      'José Bernardo Couto 226, Nezahualcóyotl',
+      'Tel. 55 7958 0706 · Urgencias 24 h',
+      '--------------------------------',
+      `Fecha: ${formatDate(movement.date)}`,
+      `Tutor: ${movement.tutorName}`,
+      `Concepto: ${movement.concept}`,
+      `Total: $ ${(movement.debe || movement.haber).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`,
+      'Gracias por su visita',
+    ], anchoMm);
+    const ventana = window.open('', '_blank', `width=${anchoMm === 58 ? 260 : 340},height=520`);
+    if (!ventana) { window.print(); return; }
+    ventana.document.write(`<pre style="font-family:monospace;font-size:12px;width:${anchoMm}mm;margin:0;white-space:pre-wrap">${texto.replace(/</g, '&lt;')}</pre>`);
+    ventana.document.close(); ventana.focus(); ventana.print();
+  };
 
   const handleDownloadPdf = () => {
     const element = document.getElementById('comprobante-printable');
@@ -287,6 +305,8 @@ export const ComprobanteDetailModal: React.FC<ComprobanteDetailModalProps> = ({
             <span className="material-symbols-outlined text-[16px]">print</span>
             Imprimir
           </button>
+          <button type="button" onClick={() => imprimirTicket(58)} className="text-slate-700 font-semibold px-3 py-2 rounded-xl text-xs border border-outline-variant/30">Ticket 58 mm</button>
+          <button type="button" onClick={() => imprimirTicket(80)} className="text-slate-700 font-semibold px-3 py-2 rounded-xl text-xs border border-outline-variant/30">Ticket 80 mm</button>
           <button type="button" onClick={handleDownloadPdf} className="text-slate-700 hover:text-slate-900 hover:bg-surface-container font-semibold px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 border border-outline-variant/30">
             <span className="material-symbols-outlined text-[16px]">picture_as_pdf</span>
             Descargar PDF

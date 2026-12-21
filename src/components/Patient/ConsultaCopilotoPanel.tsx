@@ -21,6 +21,7 @@ import {
   type CopilotoResultado,
   type MedicamentoCatalogo
 } from '../../domain/services/copilotoService';
+import { calcularDosisPorPeso } from '../../domain/services/herramientasClinicas';
 import { obtenerMedicamentosPos } from '../../domain/services/posSupabase';
 import { fetchMedicalAppointmentsFromSupabase } from '../../domain/services/supabaseService';
 import { formatDateToISO } from '../../domain/services/agendaService';
@@ -94,6 +95,9 @@ export const ConsultaCopilotoPanel: React.FC<ConsultaCopilotoPanelProps> = ({
   const [busqueda, setBusqueda] = useState('');
   const [mostrarSugerencias, setMostrarSugerencias] = useState(false);
   const [resultado, setResultado] = useState<CopilotoResultado | null>(null);
+  const [dosisMgKg, setDosisMgKg] = useState('');
+  const [concentracion, setConcentracion] = useState('');
+  const [dosisConfirmada, setDosisConfirmada] = useState(false);
 
   // Próxima cita
   const [citasExistentes, setCitasExistentes] = useState<MedicalAppointment[]>([]);
@@ -385,6 +389,17 @@ export const ConsultaCopilotoPanel: React.FC<ConsultaCopilotoPanelProps> = ({
           Horario de atención Lun–Sáb 08:00–19:00. Los horarios ocupados aparecen tachados (validados contra la agenda).
         </p>
       </div>
+      {/* Dosis por peso: ayuda calculada, el veterinario confirma */}
+      <div className="rounded-xl border border-outline-variant p-3 flex flex-col gap-2">
+        <strong className="text-xs">Calculadora de dosis por peso</strong>
+        <p className="text-[11px] opacity-70">Peso del paciente: {patient.weightKg ? `${patient.weightKg} kg` : 'sin peso capturado'}. Ayuda de cálculo: el veterinario valida antes de recetar.</p>
+        <div className="flex flex-wrap gap-2">
+          <input inputMode="decimal" value={dosisMgKg} onChange={(e)=>{setDosisMgKg(e.target.value);setDosisConfirmada(false);}} placeholder="Dosis mg/kg" aria-label="Dosis en miligramos por kilo" className="min-h-[44px] w-32 rounded-lg border border-outline-variant px-2 text-sm" />
+          <input inputMode="decimal" value={concentracion} onChange={(e)=>{setConcentracion(e.target.value);setDosisConfirmada(false);}} placeholder="Concentración mg/ml (opcional)" aria-label="Concentración en miligramos por mililitro" className="min-h-[44px] w-52 rounded-lg border border-outline-variant px-2 text-sm" />
+        </div>
+        {(() => { const d = calcularDosisPorPeso(patient.weightKg || 0, parseFloat(dosisMgKg), parseFloat(concentracion) || undefined); return d ? (<div className="flex flex-col gap-1"><p className="text-sm font-semibold">{d.texto}</p><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={dosisConfirmada} onChange={(e)=>setDosisConfirmada(e.target.checked)} /> Confirmo que validé la dosis como veterinario</label><button type="button" disabled={!dosisConfirmada} onClick={()=>onEnviarAReceta(`Dosis calculada: ${d.texto}`)} className="min-h-[44px] rounded-lg bg-secondary px-3 text-xs font-bold text-white disabled:opacity-50">Enviar dosis validada a receta</button></div>) : <p className="text-[11px] opacity-60">Captura peso y dosis mg/kg para calcular.</p>; })()}
+      </div>
+
     </div>
   );
 };
