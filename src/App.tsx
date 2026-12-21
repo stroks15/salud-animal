@@ -19,6 +19,7 @@ import { FinanceView } from './components/Finance/FinanceView';
 import { TableroDiarioView } from './components/Dashboard/TableroDiarioView';
 import { UsersView } from './components/Users/UsersView';
 import { AjustesView } from './components/Settings/AjustesView';
+import { Modulos0010View } from './components/Profesional/Modulos0010View';
 import { BarraInferiorMovil } from './components/Navigation/BarraInferiorMovil';
 import { obtenerAjustesClinicaVigentes } from './domain/services/ajustesService';
 import { obtenerEstadoWhatsApp } from './domain/services/whatsappEstadoService';
@@ -2289,6 +2290,7 @@ export const App: React.FC = () => {
               />
             )}
 
+            {activeModule === 'profesional' && (<Modulos0010View pacientes={patients} productos={products} actor={userSession?.username || userSession?.name || 'personal'} esAdmin={userSession?.role === 'Administrador' || Boolean(userSession?.isMaster)} />)}
             {/* Module: Usuarios (solo cuenta maestra) */}
             {activeModule === 'usuarios' && (
               <UsersView

@@ -13,7 +13,8 @@ export type ActiveModule =
   | 'finanzas'
   | 'usuarios'
   | 'whatsapp'
-  | 'ajustes';
+  | 'ajustes'
+  | 'profesional';
 
 interface SidebarProps {
   activeModule: ActiveModule;
@@ -59,6 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     { id: 'usuarios', label: 'Usuarios', icon: 'group' },
     { id: 'whatsapp', label: 'WhatsApp', icon: 'chat' },
     { id: 'proveedores', label: 'Proveedores', icon: 'local_shipping' },
+    { id: 'profesional', label: 'Hospitalización y laboratorio', icon: 'local_hospital' },
     { id: 'ajustes', label: 'Ajustes', icon: 'settings' },
   ];
 

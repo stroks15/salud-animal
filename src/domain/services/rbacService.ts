@@ -8,9 +8,9 @@ export type UserRoleType = 'Administrador' | 'Veterinario' | 'Recepcion';
 // - Luis (Recepción): pacientes, peluquería, inventario, cobros, finanzas,
 //   WhatsApp y proveedores (registra cobros, gastos y pagos).
 const ROLE_MODULE_PERMISSIONS: Record<UserRoleType, ActiveModule[]> = {
-  Administrador: ['inicio', 'pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'usuarios', 'whatsapp', 'proveedores', 'ajustes'],
-  Veterinario: ['inicio', 'pacientes', 'clinica', 'cobros', 'whatsapp'],
-  Recepcion: ['inicio', 'pacientes', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'whatsapp', 'proveedores']
+  Administrador: ['inicio', 'pacientes', 'clinica', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'usuarios', 'whatsapp', 'proveedores', 'ajustes', 'profesional'],
+  Veterinario: ['inicio', 'pacientes', 'clinica', 'cobros', 'whatsapp', 'profesional'],
+  Recepcion: ['inicio', 'pacientes', 'peluqueria', 'inventario', 'cobros', 'finanzas', 'whatsapp', 'proveedores', 'profesional']
 };
 
 export function getAccessibleModules(role: UserRoleType): ActiveModule[] {
