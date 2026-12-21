@@ -16,6 +16,7 @@ import { ChatPage } from './pages/ChatPage';
 import { BotSimulatorView } from './components/WhatsApp/BotSimulatorView';
 import { RemindersView } from './components/WhatsApp/RemindersView';
 import { FinanceView } from './components/Finance/FinanceView';
+import { TableroDiarioView } from './components/Dashboard/TableroDiarioView';
 import { UsersView } from './components/Users/UsersView';
 import { AjustesView } from './components/Settings/AjustesView';
 import { BarraInferiorMovil } from './components/Navigation/BarraInferiorMovil';
@@ -265,7 +266,7 @@ export const App: React.FC = () => {
     return true;
   }, []);
   const [showLowStockModal, setShowLowStockModal] = useState<boolean>(false);
-  const [activeModule, setActiveModuleState] = useState<ActiveModule>('pacientes');
+  const [activeModule, setActiveModuleState] = useState<ActiveModule>('inicio');
   const [activeSubmodule, setActiveSubmodule] = useState<string>('ficha-pacientes');
 
   // Schedule appointment prefill state
@@ -2041,6 +2042,9 @@ export const App: React.FC = () => {
           {avisosEmergentes}
           {avisoDatos}
           <div className="flex-1 h-full overflow-hidden flex flex-col">
+            {activeModule === 'inicio' && (
+              <TableroDiarioView patients={patients} medicalAppointments={medicalAppointments} vaccineDoses={vaccineDoses} products={products} receipts={receipts} expenses={expenses} internalAlertsCount={internalAlertsCount} onNavigate={handleSetActiveModule} />
+            )}
             {/* Module: Proveedores */}
             {activeModule === 'proveedores' && (
               <SuppliersView
