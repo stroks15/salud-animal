@@ -1,6 +1,7 @@
 import { ActiveModule } from '../../components/Navigation/Sidebar';
 
 export const MODULE_SUBMODULE_MAP: Record<ActiveModule, string[]> = {
+  inicio: ['tablero'],
   proveedores: ['facturas', 'presupuestos', 'pagos', 'gastos', 'cuentas', 'plazos'],
   clinica: ['fichas-medicas', 'vacunas', 'calendario-clinica'],
   peluqueria: ['calendario-peluqueria'],

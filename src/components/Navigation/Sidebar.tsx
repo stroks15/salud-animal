@@ -3,6 +3,7 @@ import { canAccessModule, UserRoleType } from '../../domain/services/rbacService
 import { getSubmodulesForModule } from './submodulesConfig';
 
 export type ActiveModule = 
+  | 'inicio'
   | 'proveedores' 
   | 'clinica' 
   | 'peluqueria' 
@@ -48,6 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     return null;
   }
   const allModules: { id: ActiveModule; label: string; icon: string }[] = [
+    { id: 'inicio', label: 'Inicio', icon: 'dashboard' },
     { id: 'pacientes', label: 'Pacientes', icon: 'pets' },
     { id: 'clinica', label: 'Clínica', icon: 'stethoscope' },
     { id: 'peluqueria', label: 'Peluquería', icon: 'content_cut' },
