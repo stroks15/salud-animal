@@ -12,7 +12,12 @@ import { esUuidValido, insertarCargoPos, insertarCuentaPos, obtenerConceptosPos 
 import { avisar, datosDeEjemploActivos } from '../../domain/services/avisos';
 import { loadSavedUserSession } from '../../domain/services/authService';
 import { ConsultaCopilotoPanel, type ProximaCitaElegida } from './ConsultaCopilotoPanel';
-import type { MedicamentoCatalogo } from '../../domain/services/copilotoService';
+import { TextoPredictivo } from '../Common/TextoPredictivo';
+import {
+  SUGERENCIAS_RECOMENDACIONES,
+  SUGERENCIAS_SINTOMAS,
+  type MedicamentoCatalogo
+} from '../../domain/services/copilotoService';
 
 import { PrescriptionModal } from './PrescriptionModal';
 
@@ -428,12 +433,14 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
             <label className="font-label-md text-xs text-primary font-semibold">
               Síntomas observados
             </label>
-            <AutoResizeTextarea
+            <TextoPredictivo
               value={sintomas}
-              onChange={(e) => setSintomas(e.target.value)}
+              onChange={setSintomas}
+              catalogo={SUGERENCIAS_SINTOMAS}
+              ariaLabel="Síntomas observados"
               minRows={2}
               maxRows={8}
-              placeholder="Lo observado en el paciente: vómito, diarrea, tos, letargo..."
+              placeholder="Escriba y elija sugerencias: vómito, diarrea, tos, letargo..."
               className="w-full bg-surface-container border border-outline-variant/80 text-on-surface font-body-md text-sm p-md rounded-xl outline-none transition-all focus:bg-surface focus:ring-2 focus:ring-secondary placeholder:text-on-surface-variant/70 font-normal leading-relaxed shadow-xs"
             />
           </div>
@@ -441,12 +448,14 @@ export const NewConsultationView: React.FC<NewConsultationViewProps> = ({
             <label className="font-label-md text-xs text-primary font-semibold">
               Recomendaciones al tutor
             </label>
-            <AutoResizeTextarea
+            <TextoPredictivo
               value={recomendaciones}
-              onChange={(e) => setRecomendaciones(e.target.value)}
+              onChange={setRecomendaciones}
+              catalogo={SUGERENCIAS_RECOMENDACIONES}
+              ariaLabel="Recomendaciones al tutor"
               minRows={2}
               maxRows={8}
-              placeholder="Reposo, dieta, cuidados en casa, signos de alarma..."
+              placeholder="Escriba y elija sugerencias: reposo, dieta, signos de alarma..."
               className="w-full bg-surface-container border border-outline-variant/80 text-on-surface font-body-md text-sm p-md rounded-xl outline-none transition-all focus:bg-surface focus:ring-2 focus:ring-secondary placeholder:text-on-surface-variant/70 font-normal leading-relaxed shadow-xs"
             />
           </div>
