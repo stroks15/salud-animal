@@ -138,3 +138,38 @@ describe('autocompletado de medicamentos en dos grupos', () => {
     expect(grupo1.length).toBe(3);
   });
 });
+
+import {
+  agruparSugerenciasTexto,
+  fragmentoActual,
+  insertarSugerenciaTexto,
+  SUGERENCIAS_RECOMENDACIONES,
+  SUGERENCIAS_SINTOMAS
+} from './copilotoService';
+
+describe('autopredicciones de síntomas y recomendaciones', () => {
+  it('prefijo primero e internas después', () => {
+    const g = agruparSugerenciasTexto('vo', SUGERENCIAS_SINTOMAS);
+    expect(g.grupo1).toContain('Vómito');
+    const r = agruparSugerenciasTexto('dieta', SUGERENCIAS_RECOMENDACIONES);
+    expect(r.grupo1).toContain('Dieta blanda por 3 días, en porciones pequeñas');
+    expect(r.grupo2.some((x) => x.toLowerCase().includes('dieta'))).toBe(true);
+  });
+
+  it('usa solo el fragmento tras la última coma', () => {
+    expect(fragmentoActual('Vómito, dia')).toBe('dia');
+    const g = agruparSugerenciasTexto('Vómito, dia', SUGERENCIAS_SINTOMAS);
+    expect(g.grupo1).toContain('Diarrea');
+    expect(g.grupo1).not.toContain('Vómito');
+  });
+
+  it('insertar conserva lo ya escrito', () => {
+    expect(insertarSugerenciaTexto('Vómito, dia', 'Diarrea')).toBe('Vómito, Diarrea');
+    expect(insertarSugerenciaTexto('vo', 'Vómito')).toBe('Vómito');
+  });
+
+  it('sin síntomas o sin coincidencia no sugiere diferenciales', () => {
+    expect(evaluarCopilotoLocal({ paciente: { especie: 'Canino' }, sintomas: '' }).diferenciales).toEqual([]);
+    expect(evaluarCopilotoLocal({ paciente: { especie: 'Canino' }, sintomas: 'xyz sin coincidencia' }).diferenciales).toEqual([]);
+  });
+});

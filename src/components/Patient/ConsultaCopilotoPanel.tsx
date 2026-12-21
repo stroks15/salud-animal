@@ -159,6 +159,18 @@ export const ConsultaCopilotoPanel: React.FC<ConsultaCopilotoPanelProps> = ({
     setResultado(res);
   };
 
+  // Automático: sugiere diferenciales conforme se escriben/agregan
+  // síntomas, con pausa breve para no recalcular en cada tecla.
+  useEffect(() => {
+    if (!sintomas.trim()) {
+      setResultado(null);
+      return;
+    }
+    const temporizador = window.setTimeout(handleConsultarCopiloto, 400);
+    return () => window.clearTimeout(temporizador);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sintomas, patient.species, patient.breed, patient.birthDate, patient.weightKg]);
+
   const handleElegirHora = (hora: string) => {
     if (horariosOcupados.has(hora)) return;
     setHoraCita(hora);
@@ -199,6 +211,8 @@ export const ConsultaCopilotoPanel: React.FC<ConsultaCopilotoPanelProps> = ({
           }}
           onFocus={() => setMostrarSugerencias(true)}
           placeholder="Escriba el medicamento, ej. pa..."
+          aria-label="Medicamento"
+          autoComplete="off"
           className="w-full bg-surface text-on-surface font-body-md text-xs p-sm rounded-lg outline-none border border-outline-variant focus:ring-2 focus:ring-secondary"
         />
         {mostrarSugerencias && busqueda.trim() && (grupos.grupo1.length > 0 || grupos.grupo2.length > 0) && (
@@ -208,7 +222,7 @@ export const ConsultaCopilotoPanel: React.FC<ConsultaCopilotoPanelProps> = ({
                 key={med.id}
                 type="button"
                 onClick={() => seleccionarMedicamento(med)}
-                className="w-full text-left px-3 py-2 text-xs hover:bg-purple-50 cursor-pointer"
+                className="w-full min-h-[44px] text-left px-3 py-2 text-xs hover:bg-purple-50 focus:bg-purple-50 cursor-pointer"
               >
                 <span className="font-semibold text-slate-900">{med.nombre}</span>
                 {med.concentracion && <span className="text-slate-500"> · {med.concentracion}</span>}
@@ -225,7 +239,7 @@ export const ConsultaCopilotoPanel: React.FC<ConsultaCopilotoPanelProps> = ({
                 key={med.id}
                 type="button"
                 onClick={() => seleccionarMedicamento(med)}
-                className="w-full text-left px-3 py-2 text-xs hover:bg-purple-50 cursor-pointer"
+                className="w-full min-h-[44px] text-left px-3 py-2 text-xs hover:bg-purple-50 focus:bg-purple-50 cursor-pointer"
               >
                 <span className="font-semibold text-slate-900">{med.nombre}</span>
                 {med.concentracion && <span className="text-slate-500"> · {med.concentracion}</span>}
@@ -251,16 +265,19 @@ export const ConsultaCopilotoPanel: React.FC<ConsultaCopilotoPanelProps> = ({
             onClick={handleConsultarCopiloto}
             className="px-3 py-2 rounded-xl bg-secondary-container text-on-secondary-container hover:bg-secondary hover:text-on-secondary font-label-md text-xs font-semibold cursor-pointer"
           >
-            Consultar copiloto
+            Actualizar
           </button>
         </div>
+        <p className="text-[11px] text-slate-500">
+          Se actualiza solo conforme escribe los síntomas arriba.
+        </p>
         <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
           {AVISO_COPILOTO}
         </p>
         {resultado && (
           <div className="flex flex-col gap-2">
             {resultado.diferenciales.length === 0 && (
-              <p className="text-xs text-slate-600">Sin diferenciales para los síntomas escritos. Escriba los síntomas arriba y vuelva a consultar.</p>
+              <p className="text-xs text-slate-600">Sin coincidencias todavía. Agregue más síntomas arriba y las sugerencias aparecerán solas.</p>
             )}
             {resultado.diferenciales.map((dif) => (
               <div key={dif.id} className="bg-white rounded-xl border border-slate-200 p-3 flex flex-col gap-1">

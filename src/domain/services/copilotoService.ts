@@ -423,7 +423,9 @@ export function evaluarCopilotoLocal(entrada: CopilotoEntrada): CopilotoResultad
         porQue
       };
     })
-    .filter((r) => r.puntos > 0 || r.apoyan.length > 0)
+    // Solo sugiere cuando hay coincidencia real con síntomas o estudios;
+    // la puntuación base por sí sola no debe inventar diferenciales.
+    .filter((r) => r.apoyan.length > 0 || (labs.ajustes[r.d.id] || 0) > 0)
     .sort((a, b) => b.puntos - a.puntos);
 
   const maxPuntos = puntuados.length > 0 ? Math.max(...puntuados.map((p) => p.puntos), 1) : 1;
@@ -509,3 +511,86 @@ export function agruparMedicamentos(
 }
 
 export const ETIQUETA_OTRAS_COINCIDENCIAS = 'Otras coincidencias';
+
+// ---------------------------------------------------------------------------
+// Autopredicciones de texto: síntomas y recomendaciones
+// Prefijo primero, coincidencias internas después (con separador en UI).
+// ---------------------------------------------------------------------------
+
+export const SUGERENCIAS_SINTOMAS: string[] = Array.from(new Set([
+  'Vómito', 'Vómito persistente', 'Diarrea', 'Diarrea con sangre', 'Náusea',
+  'Inapetencia', 'No come', 'Dolor abdominal', 'Deshidratación', 'Letargo',
+  'Fiebre', 'Tos', 'Tos seca', 'Estornudos', 'Secreción nasal',
+  'Dificultad para respirar', 'Respiración rápida', 'Jadeo', 'Picazón',
+  'Prurito', 'Enrojecimiento', 'Granos', 'Costras', 'Mal olor en piel',
+  'Se rasca la oreja', 'Sacude la cabeza', 'Secreción en oreja', 'Mal aliento',
+  'Encía roja', 'Sarro', 'Babeo', 'Pérdida de peso', 'Aumento de sed',
+  'Orina mucho', 'Orina con sangre', 'Orina frecuente', 'Esfuerzo al orinar',
+  'Dolor al orinar', 'Aumento de apetito', 'Palidez', 'Encías pálidas',
+  'Debilidad', 'Convulsiones', 'Temblores', 'Desorientación', 'Colapso',
+  'Temperatura alta', 'No defeca', 'Distensión abdominal', 'Postura de rezo',
+  'Se lame las patas', 'Piel irritada', 'Orina fuera del arenero'
+]));
+
+export const SUGERENCIAS_RECOMENDACIONES: string[] = [
+  'Reposo en casa y evitar ejercicio intenso',
+  'Dieta blanda por 3 días, en porciones pequeñas',
+  'Agua limpia siempre disponible',
+  'No dar medicamentos de humanos sin indicación veterinaria',
+  'Vigilar apetito, vómito y diarrea',
+  'Regresar de inmediato si hay dificultad para respirar',
+  'Regresar de inmediato si no orina o hace esfuerzo sin lograrlo',
+  'Regresar si el vómito o la diarrea continúan más de 24 horas',
+  'Mantener limpio y seco el sitio afectado',
+  'Evitar que se lama o se rasque la zona afectada',
+  'Usar collar isabelino hasta la revisión',
+  'Completar el tratamiento aunque se vea mejor',
+  'Traer a revisión en la fecha indicada',
+  'Control de peso y registro de consumo de agua',
+  'Baños medicados según indicación',
+  'Limpieza de oídos según indicación',
+  'Cepillado dental y dieta dental',
+  'Aislar de otros animales hasta la revisión',
+  'Mantener en un lugar fresco y ventilado',
+  'Ofrecer alimento húmedo tibio para estimular el apetito'
+];
+
+export interface GruposTexto { grupo1: string[]; grupo2: string[] }
+
+/** Fragmento que se está escribiendo: tras la última coma, punto y coma o salto. */
+export function fragmentoActual(texto: string): string {
+  const partes = texto.split(/[,;\n]/);
+  return (partes[partes.length - 1] || '').trim();
+}
+
+export function agruparSugerenciasTexto(
+  textoCompleto: string,
+  catalogo: string[],
+  limite = 6
+): GruposTexto {
+  const fragmento = normalizarTexto(fragmentoActual(textoCompleto));
+  if (fragmento.length < 2) return { grupo1: [], grupo2: [] };
+  const yaEscrito = normalizarTexto(textoCompleto);
+  const grupo1: string[] = [];
+  const grupo2: string[] = [];
+  catalogo.forEach((item) => {
+    const n = normalizarTexto(item);
+    if (yaEscrito.includes(n) && n !== fragmento) return;
+    if (n.startsWith(fragmento)) grupo1.push(item);
+    else if (n.includes(fragmento)) grupo2.push(item);
+  });
+  return { grupo1: grupo1.slice(0, limite), grupo2: grupo2.slice(0, limite) };
+}
+
+/** Inserta la sugerencia reemplazando solo el fragmento actual; conserva el resto. */
+export function insertarSugerenciaTexto(textoCompleto: string, sugerencia: string): string {
+  const corte = Math.max(
+    textoCompleto.lastIndexOf(','),
+    textoCompleto.lastIndexOf(';'),
+    textoCompleto.lastIndexOf('\n')
+  );
+  if (corte < 0) return sugerencia;
+  const antes = textoCompleto.slice(0, corte + 1);
+  const separador = antes.endsWith('\n') ? '' : ' ';
+  return `${antes}${separador}${sugerencia}`;
+}
