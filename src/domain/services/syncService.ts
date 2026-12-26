@@ -9,7 +9,7 @@ export const TABLAS_SINCRONIZACION = [
   'salud_animal_pos_conceptos', 'salud_animal_pos_cuentas',
   'salud_animal_pos_cargos_cuenta', 'salud_animal_pos_pagos_cuenta',
   'salud_animal_pos_turnos_caja', 'salud_animal_pos_cortes_caja',
-  'salud_animal_lotes_inventario','salud_animal_internamientos','salud_animal_ordenes_medicacion','salud_animal_aplicaciones_medicacion','salud_animal_laboratorio_ordenes','salud_animal_laboratorio_resultados','salud_animal_devoluciones','salud_animal_devoluciones_detalle','salud_animal_auditoria_clinica','salud_animal_movimientos_dispositivo','salud_animal_sesiones_dispositivos',
+  'salud_animal_lotes_inventario','salud_animal_internamientos','salud_animal_ordenes_medicacion','salud_animal_aplicaciones_medicacion','salud_animal_laboratorio_ordenes','salud_animal_laboratorio_resultados','salud_animal_devoluciones','salud_animal_devoluciones_detalle','salud_animal_auditoria_clinica','salud_animal_movimientos_dispositivo','salud_animal_sesiones_dispositivos','salud_animal_pos_descuentos_cuenta','salud_animal_pos_movimientos_cuenta','salud_animal_pos_retiros_caja','salud_animal_pos_cambios_turno','salud_animal_pos_registros_borrado','salud_animal_pos_auditoria_eventos',
 ] as const;
 
 const PREFIJOS_LOCALES = ['app-', 'note-', 'patient-', 'bill-', 'groom-', 'vac-', 'prod-', 'srv-', 'exp-', 'pay-', 'quote-'];
