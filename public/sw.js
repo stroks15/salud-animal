@@ -5,8 +5,8 @@
  * fallo, la petición sigue su curso normal por la red.
  */
 
-const STATIC_CACHE = 'salud-animal-static-v1';
-const PAGES_CACHE = 'salud-animal-pages-v1';
+const STATIC_CACHE = 'salud-animal-static-v2';
+const PAGES_CACHE = 'salud-animal-pages-v2';
 const CURRENT_CACHES = [STATIC_CACHE, PAGES_CACHE];
 
 // Recursos estáticos propios: JS/CSS/imágenes/fuentes del mismo origen.
@@ -54,6 +54,7 @@ self.addEventListener('fetch', (event) => {
   // Navegación (carga de la app): network-first. Si no hay red, se sirve
   // la última versión cacheada de la página, si existe.
   if (request.mode === 'navigate') {
+    if (['/agendar','/inicio','/mi-mascota'].includes(url.pathname) || url.pathname.startsWith('/cita/')) return;
     event.respondWith(
       (async () => {
         try {

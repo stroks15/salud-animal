@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Salud Animal">
+  <rect width="512" height="512" fill="#2563EB"/>
+  <g fill="#ffffff">
+    <ellipse cx="256" cy="318" rx="86" ry="66"/>
+    <ellipse cx="148" cy="222" rx="30" ry="42" transform="rotate(-18 148 222)"/>
+    <ellipse cx="218" cy="182" rx="31" ry="45" transform="rotate(-6 218 182)"/>
+    <ellipse cx="296" cy="182" rx="31" ry="45" transform="rotate(6 296 182)"/>
+    <ellipse cx="366" cy="222" rx="30" ry="42" transform="rotate(18 366 222)"/>
+  </g>
+</svg>

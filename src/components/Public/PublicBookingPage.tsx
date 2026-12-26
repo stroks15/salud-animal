@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLINIC } from '../../config/clinic';
+import { PrevencionSugerida } from '../Common/PrevencionSugerida';
 import {
   isPublicBookingEnabled,
   minBookingDate,
@@ -80,25 +81,61 @@ function HoneypotField({
   );
 }
 
-function ClinicHeader() {
-  return (
-    <header className="text-center">
-      <img
-        src="/logo.svg"
-        alt={CLINIC.name}
-        className="mx-auto mb-3 h-16 w-16 rounded-xl bg-white object-contain shadow"
-      />
-      <h1 className="text-2xl font-bold text-on-surface">{CLINIC.name}</h1>
-      <p className="mt-1 text-sm text-on-surface-variant">
-        Agenda tu cita en línea · Confirmación inmediata
-      </p>
-      <p className="mt-1 text-sm text-on-surface-variant">
-        Consultas de lunes a sábado de 08:00 a 19:00 · Urgencias las 24 horas
-      </p>
-    </header>
-  );
-}
 
+function Icono({nombre,clase='text-[22px]'}:{nombre:string;clase?:string}){const iconos:Record<string,string>={call:'☎',home:'⌂',calendar_month:'📅',pets:'🐾',chat:'💬',arrow_forward:'→',stethoscope:'🩺',emergency:'✚',vaccines:'💉',medication:'💊',favorite:'♥',content_cut:'✂',schedule:'◷',location_on:'📍'};return <span className={`inline-grid place-items-center leading-none ${clase}`} aria-hidden="true">{iconos[nombre]||'•'}</span>}
+function ClinicHeader({ruta}:{ruta:string}) {
+ const nav=[['/inicio','home','Inicio'],['/agendar','calendar_month','Agendar'],['/mi-mascota','pets','Mi mascota']] as const;
+ return <>
+  <header className="sticky top-0 z-30 -mx-4 border-b border-teal-100 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
+   <div className="mx-auto flex max-w-xl items-center gap-3">
+    <img src="/logo.svg" alt="" className="h-12 w-12 rounded-2xl bg-teal-600 object-contain p-1 shadow"/>
+    <div className="min-w-0 flex-1"><p className="truncate text-[17px] font-black leading-tight text-slate-900">Clínica Veterinaria <span className="text-teal-700">Salud Animal</span></p><p className="text-xs font-medium text-slate-500">Cuidado integral para tu mascota · Urgencias 24 h</p></div>
+    <a href={CLINIC.phoneHref} aria-label={`Llamar al ${CLINIC.phone}`} className="grid h-11 w-11 place-items-center rounded-full border border-teal-100 bg-teal-50 text-teal-700"><Icono nombre="call"/></a>
+   </div>
+  </header>
+  <nav aria-label="Página del cliente" className="fixed inset-x-0 bottom-0 z-30 border-t border-teal-100 bg-white/95 px-4 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(15,118,110,.12)] backdrop-blur">
+   <div className="mx-auto grid max-w-xl grid-cols-4">
+    {nav.map(([href,icono,label])=><a key={href} href={href} aria-current={ruta===href?'page':undefined} className={`flex min-h-[64px] flex-col items-center justify-center gap-0.5 text-xs font-bold ${ruta===href?'text-teal-700':'text-slate-500'}`}><span className={`rounded-full px-4 py-1 ${ruta===href?'bg-teal-100':''}`}><Icono nombre={icono}/></span>{label}</a>)}
+    <a href={CLINIC.whatsappUrl} target="_blank" rel="noreferrer" className="flex min-h-[64px] flex-col items-center justify-center gap-0.5 text-xs font-bold text-slate-500"><span className="rounded-full px-4 py-1"><Icono nombre="chat"/></span>WhatsApp</a>
+   </div>
+  </nav>
+ </>;
+}
+function InicioCliente(){
+ const tarjetas=[
+  {href:'/agendar',icono:'calendar_month',titulo:'Agendar cita',texto:'Reserva en minutos',accion:'Agendar ahora',clase:'from-teal-100 to-cyan-50 text-teal-800',iconoClase:'bg-teal-600'},
+  {href:'#servicios',icono:'stethoscope',titulo:'Servicios',texto:'Vacunas, cirugía y más',accion:'Ver servicios',clase:'from-emerald-100 to-teal-50 text-emerald-900',iconoClase:'bg-emerald-600'},
+  {href:'/mi-mascota',icono:'pets',titulo:'Mi mascota',texto:'Historial y cuidados',accion:'Ingresar',clase:'from-orange-100 to-amber-50 text-orange-950',iconoClase:'bg-orange-500'},
+ ] as const;
+ return <div className="space-y-5">
+  <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-teal-100 via-cyan-50 to-white p-6 shadow-xl shadow-teal-900/10">
+   <div aria-hidden="true" className="absolute -right-10 -top-12 h-48 w-48 rounded-full bg-teal-300/30"/><div aria-hidden="true" className="absolute -bottom-16 right-16 text-[150px] leading-none text-teal-600/10">🐾</div>
+   <div className="relative max-w-[78%]"><p className="inline-flex rounded-full bg-white/80 px-3 py-1 text-[11px] font-black tracking-wide text-teal-800">🐾 ATENCIÓN CON AMOR</p>
+   <h1 className="mt-4 text-4xl font-black leading-[1.02] text-slate-900">Cuidamos a tu <span className="text-teal-700">mejor amigo</span></h1>
+   <p className="mt-3 text-[15px] leading-relaxed text-slate-600">Atención médica, prevención y bienestar en un solo lugar.</p>
+   <a href="/agendar" className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-full bg-teal-700 px-5 font-black text-white shadow-lg shadow-teal-700/25">Agendar cita <Icono nombre="arrow_forward" clase="text-[19px]"/></a></div>
+   <div aria-hidden="true" className="absolute bottom-5 right-4 text-[76px] leading-none drop-shadow-xl">🐶</div><div aria-hidden="true" className="absolute bottom-4 right-24 text-[48px] leading-none drop-shadow-xl">🐱</div>
+  </section>
+  <section className="grid grid-cols-2 gap-3" aria-label="Accesos principales">
+   {tarjetas.map(t=><a key={t.titulo} href={t.href} className={`rounded-[1.6rem] bg-gradient-to-br ${t.clase} p-4 shadow-sm`}><span className={`grid h-12 w-12 place-items-center rounded-2xl ${t.iconoClase} text-white shadow`}><Icono nombre={t.icono} clase="text-[27px]"/></span><h2 className="mt-3 text-lg font-black">{t.titulo}</h2><p className="text-sm opacity-75">{t.texto}</p><span className="mt-3 inline-flex items-center gap-1 rounded-full bg-white/70 px-3 py-1.5 text-xs font-black">{t.accion} <Icono nombre="arrow_forward" clase="text-[15px]"/></span></a>)}
+   <a href={CLINIC.phoneHref} className="rounded-[1.6rem] bg-gradient-to-br from-red-500 to-rose-600 p-4 text-white shadow-lg shadow-red-600/25"><span className="grid h-12 w-12 place-items-center rounded-2xl bg-white/20"><Icono nombre="emergency" clase="text-[27px]"/></span><h2 className="mt-3 text-lg font-black">Urgencias 24 h</h2><p className="text-sm text-red-50">Atención inmediata</p><span className="mt-3 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-black text-red-700"><Icono nombre="call" clase="text-[15px]"/> Llamar ahora</span></a>
+  </section>
+  <section id="servicios" className="scroll-mt-24 rounded-[1.6rem] bg-white p-5 shadow-sm">
+   <div className="flex items-center justify-between"><h2 className="text-lg font-black text-slate-900">Servicios destacados</h2><a href="/agendar" className="text-sm font-black text-teal-700">Agendar</a></div>
+   <div className="mt-4 grid grid-cols-4 gap-2 text-center">{[['vaccines','Vacunación','bg-teal-100 text-teal-700'],['medication','Desparasitación','bg-violet-100 text-violet-700'],['favorite','Esterilización','bg-rose-100 text-rose-700'],['content_cut','Peluquería y baño','bg-sky-100 text-sky-700']].map(([icono,label,clase])=><div key={label}><span className={`mx-auto grid h-14 w-14 place-items-center rounded-full ${clase}`}><Icono nombre={icono} clase="text-[28px]"/></span><p className="mt-2 text-[11px] font-bold leading-tight text-slate-700">{label}</p></div>)}</div>
+   <div className="mt-5 grid gap-3 rounded-2xl bg-teal-50 p-4 text-sm text-slate-700 sm:grid-cols-2">
+    <p className="flex gap-2"><Icono nombre="schedule" clase="text-[20px] text-teal-700"/><span><b className="block text-slate-900">Horario de atención</b>Consultas lun. a sáb. 8:00 a. m.–7:00 p. m.<br/>Urgencias las 24 horas</span></p>
+    <p className="flex gap-2"><Icono nombre="location_on" clase="text-[20px] text-teal-700"/><span><b className="block text-slate-900">Visítanos</b>José Bernardo Couto 226<br/>Nezahualcóyotl</span></p>
+   </div>
+   <div className="mt-4 grid grid-cols-2 gap-3"><a href={CLINIC.phoneHref} className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-teal-200 font-black text-teal-800"><Icono nombre="call"/> {CLINIC.phone}</a><a href={CLINIC.whatsappUrl} target="_blank" rel="noreferrer" className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-green-600 font-black text-white"><Icono nombre="chat"/> WhatsApp</a></div>
+  </section>
+ </div>;
+}
+function EncabezadoRuta({ruta}:{ruta:string}){
+ if(ruta==='/inicio')return <InicioCliente/>;
+ if(ruta==='/mi-mascota')return <section className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-teal-700 to-teal-500 p-6 text-white shadow-xl"><p className="text-sm font-bold text-teal-100">Portal del cliente</p><h1 className="mt-2 text-3xl font-black">Mi mascota</h1><p className="mt-2 text-teal-50">Carnet sanitario, próximas fechas sugeridas y prevención personalizada por especie, edad y raza.</p><p className="mt-4 rounded-2xl bg-white/15 p-3 text-sm">Acceso web sin instalar app y sin activar ubicación.</p></section>;
+ return <section className="rounded-[2rem] bg-white p-5 shadow-sm"><p className="text-xs font-black tracking-wide text-teal-700">AGENDAR CITA · PASO A PASO</p><h1 className="mt-2 text-3xl font-black text-slate-900">Elige fecha y hora</h1><p className="mt-2 flex items-center gap-2 text-sm font-semibold text-teal-800"><span className="h-2.5 w-2.5 rounded-full bg-green-500"/> Horarios sincronizados con la clínica</p><div className="mt-4 grid grid-cols-3 gap-2 text-center text-[11px] font-black text-slate-500"><span className="rounded-full bg-teal-700 px-2 py-2 text-white">1 · Mascota</span><span className="rounded-full bg-teal-100 px-2 py-2 text-teal-800">2 · Horario</span><span className="rounded-full bg-slate-100 px-2 py-2">3 · Confirmación</span></div></section>;
+}
 function UrgencyCallBanner() {
   return (
     <section
@@ -128,11 +165,11 @@ function UrgencyCallBanner() {
 }
 
 export interface PublicBookingPageProps {
-  /** Permite forzar el estado del feature flag (pruebas / vista previa). */
   enabled?: boolean;
+  ruta?: string;
 }
 
-export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled }) => {
+export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled, ruta = '/agendar' }) => {
   const bookingEnabled = enabled ?? isPublicBookingEnabled();
 
   // Datos de la cita
@@ -228,10 +265,9 @@ export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled })
 
   if (!bookingEnabled) {
     return (
-      <main className="min-h-screen bg-surface px-4 py-10 font-sans">
-        <div className="mx-auto w-full max-w-xl space-y-6">
-          <ClinicHeader />
-          <UrgencyCallBanner />
+      <main className="min-h-screen bg-[#f2fbf9] px-4 pb-28 pt-0 font-sans">
+        <div className="mx-auto w-full max-w-xl space-y-5">
+          <ClinicHeader ruta={ruta} /><EncabezadoRuta ruta={ruta} />{ruta !== '/inicio' && <UrgencyCallBanner />}{ruta !== '/agendar' && <PrevencionSugerida />}
           <section className="rounded-2xl bg-surface-container-lowest p-6 text-center shadow">
             <span
               className="material-symbols-outlined text-[40px] text-outline"
@@ -358,10 +394,9 @@ export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled })
   };
 
   return (
-    <main className="min-h-screen bg-surface px-4 py-8 font-sans">
-      <div className="mx-auto w-full max-w-xl space-y-6">
-        <ClinicHeader />
-        <UrgencyCallBanner />
+    <main className="min-h-screen bg-[#f2fbf9] px-4 pb-28 pt-0 font-sans">
+      <div className="mx-auto w-full max-w-xl space-y-5">
+        <ClinicHeader ruta={ruta} /><EncabezadoRuta ruta={ruta} />{ruta !== '/inicio' && <UrgencyCallBanner />}
 
         {confirmation ? (
           <section
@@ -944,6 +979,7 @@ export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled })
             · {CLINIC.hours}
           </p>
         </footer>
+      {ruta !== '/agendar' && <PrevencionSugerida />}
       </div>
     </main>
   );

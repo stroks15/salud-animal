@@ -1,3 +1,4 @@
+import { PrevencionSugerida } from '../Common/PrevencionSugerida';
 import React, { useState, useMemo } from 'react';
 import { Patient, VaccineCatalogItem, VaccineDosis } from '../../domain/types';
 import {
@@ -175,6 +176,7 @@ export const VaccinesView: React.FC<VaccinesViewProps> = ({
   if (isGeneralCatalog) {
     return (
       <div className="flex flex-col w-full flex-1 gap-md font-body-md text-slate-800 h-full overflow-y-auto p-md lg:p-0">
+        <PrevencionSugerida />
         {/* Header */}
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-md mb-md">
           <div>

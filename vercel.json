@@ -1,6 +1,20 @@
 {
   "rewrites": [
-    { "source": "/agendar", "destination": "/index.html" },
-    { "source": "/cita/:token", "destination": "/index.html" }
+    {
+      "source": "/agendar",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/cita/:token",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/inicio",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/mi-mascota",
+      "destination": "/index.html"
+    }
   ]
 }
