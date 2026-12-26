@@ -1,6 +1,9 @@
 import React from 'react';
 import { canAccessModule, UserRoleType } from '../../domain/services/rbacService';
 import { getSubmodulesForModule } from './submodulesConfig';
+import { InstalarAppButton } from '../Common/InstalarAppButton';
+import { SeguridadSesion } from '../Common/SeguridadSesion';
+import { PanelDispositivo } from '../Common/PanelDispositivo';
 
 export type ActiveModule = 
   | 'inicio'
@@ -169,6 +172,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <p className="font-medium text-primary">Abierta 24 horas</p>
             </div>
 
+            <InstalarAppButton />
+            <PanelDispositivo usuario={userName} />
+            <SeguridadSesion usuario={userName} onCerrarSesion={handleLogoutClick} />
             {/* User Card */}
             <div className="bg-surface-container-low dark:bg-slate-800 p-xs px-sm rounded-xl flex items-center justify-between border border-outline-variant/40 dark:border-slate-700/60 min-h-[44px]">
               <div className="flex items-center gap-xs min-w-0">
@@ -196,6 +202,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-on-primary shrink-0 shadow-sm" title={userName}>
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">person</span>
             </div>
+            <InstalarAppButton compacto />
             <button
               onClick={handleLogoutClick}
               aria-label="Cerrar sesión"

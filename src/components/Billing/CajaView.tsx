@@ -26,6 +26,8 @@
 // ============================================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { registrarMovimientoDispositivo, cargarMovimientosDispositivo, alertaMismoUsuario, type MovimientoDispositivo } from '../../domain/services/dispositivoService';
+import { hayFormularioEnEdicion } from '../../domain/services/syncService';
 import { Patient, Product, ServiceCatalogItem } from '../../domain/types';
 import { loadSavedUserSession } from '../../domain/services/authService';
 import {
@@ -296,6 +298,8 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
     return { turnoBase, cuentasBase, cambioBase };
   }, []);
 
+  const [movimientosDispositivo,setMovimientosDispositivo]=useState<MovimientoDispositivo[]>([]);
+  useEffect(()=>{const refrescar=()=>{if(!hayFormularioEnEdicion()){void cargarCaja();void cargarMovimientosDispositivo().then(setMovimientosDispositivo)}};const id=window.setInterval(refrescar,15000);window.addEventListener('focus',refrescar);document.addEventListener('visibilitychange',refrescar);return()=>{window.clearInterval(id);window.removeEventListener('focus',refrescar);document.removeEventListener('visibilitychange',refrescar)}},[cargarCaja]);
   useEffect(() => {
     void cargarCaja()
       .catch(() => {})
@@ -543,7 +547,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         turnoCajaId: turno?.id,
         creadoPor: usuarioActual
       });
-      actualizarCuenta(cuenta);
+      actualizarCuenta(cuenta); void registrarMovimientoDispositivo('cobro',usuarioActual,`Cobro ${formatMXN(pago.monto)} ${pago.metodo} cuenta ${cuenta.folio}`);
       void sincronizarSiCuentaEnBase(cuenta.id, () =>
         // turno_caja_id es FK: si el turno quedó en modo local no se
         // manda su id (la fila no existe en la base).
@@ -652,7 +656,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         cerradoPor: usuarioActual
       });
       if (turnoSincronizado) {
-        const res = await cerrarTurnoCiegoPos(corte);
+        const res = await cerrarTurnoCiegoPos(corte); void registrarMovimientoDispositivo('corte',usuarioActual,`Corte de turno diferencia ${corte.diferencia}`);
         if (!res.success) {
           registrarFalloSync(res);
           avisar.error(`El turno NO se cerró en la base de datos: ${res.error}`);
@@ -861,6 +865,7 @@ export const CajaView: React.FC<CajaViewProps> = ({ patients, servicesCatalog, p
         </div>
       )}
 
+      <section className="bg-white rounded-2xl p-md shadow-sm border border-teal-100"><h2 className="font-semibold text-sm">Movimientos por equipo y ubicación</h2>{alertaMismoUsuario(movimientosDispositivo,usuarioActual)&&<p role="alert" className="mt-2 text-xs font-semibold text-red-700 bg-red-50 rounded-xl p-2">{alertaMismoUsuario(movimientosDispositivo,usuarioActual)}</p>}<ul className="mt-2 space-y-2 max-h-56 overflow-auto">{movimientosDispositivo.slice(0,20).map(m=><li key={m.id} className="text-xs border-b pb-2"><b>{m.tipo}</b> · {m.usuario} · {new Date(m.creadoEn).toLocaleString('es-MX')}<br/>{m.dispositivo} · {m.ubicacion}<br/>{m.detalle}</li>)}</ul>{movimientosDispositivo.length===0&&<p className="text-xs mt-2">Aún no hay movimientos con equipo registrados.</p>}</section>
       {!turno && (
         <div className="bg-white rounded-2xl p-md shadow-sm border border-slate-200 flex flex-col gap-md max-w-xl">
           <h2 className="font-headline-sm text-sm font-semibold text-slate-900">Apertura de turno</h2>

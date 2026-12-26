@@ -28,6 +28,7 @@ import { LoginPage } from './components/Auth/LoginPage';
 import { UserSession, saveUserSession, loadSavedUserSession, clearUserSession, isDemoLoginEnabled, restoreSavedUserSession, sessionFromSupabaseUser } from './domain/services/authService';
 import { resolveShortcutNavigationTarget } from './domain/services/navigationService';
 import { supabase, isSupabaseConfigured } from './domain/supabaseClient';
+import { registrarMovimientoDispositivo } from './domain/services/dispositivoService';
 import { TABLAS_SINCRONIZACION, fusionarConPendientesLocales, hayFormularioEnEdicion, EstadoSincronizacion } from './domain/services/syncService';
 
 import { 
@@ -1058,6 +1059,7 @@ export const App: React.FC = () => {
   };
 
   const handleAddMedicalAppointment = (app: Omit<MedicalAppointment, 'id'>, source: 'whatsapp' | 'pagina' = 'pagina'): boolean => {
+    void registrarMovimientoDispositivo('agenda', userSession?.username || userSession?.name || 'Usuario', `Agendamiento desde ${source}`);
     if (bloquearSiDemo('agendar cita médica')) return false;
     // Anti-doble-reserva: no se agenda si el horario choca con otra cita
     // vigente ese día (ni desde la página ni desde WhatsApp).

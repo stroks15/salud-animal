@@ -1,0 +1,4 @@
+import {describe,it,expect} from 'vitest';
+import {alertaMismoUsuario,redondearUbicacion} from './dispositivoService';
+import {sugerenciasPrevencion,notaRazaTamano} from './prevencionCatalogoService';
+describe('dispositivo y prevención',()=>{it('redondea ubicación',()=>expect(redondearUbicacion(19.4326)).toBe(19.43));it('alerta 2 equipos',()=>expect(alertaMismoUsuario([{id:'1',tipo:'cobro',usuario:'Luis',dispositivo:'Teléfono',ubicacion:'Zona A',detalle:'',creadoEn:new Date().toISOString()},{id:'2',tipo:'corte',usuario:'Luis',dispositivo:'PC',ubicacion:'Zona B',detalle:'',creadoEn:new Date().toISOString()}],'Luis')).toContain('2 equipo'));it('sugiere perro/gato',()=>{expect(sugerenciasPrevencion('Perro',8).some(i=>i.nombre.includes('Rabia'))).toBe(true);expect(sugerenciasPrevencion('Gato',8).some(i=>i.nombre.includes('Triple'))).toBe(true);expect(notaRazaTamano('Pug')).toContain('Braquicefálico')})});

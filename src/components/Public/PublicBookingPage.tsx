@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLINIC } from '../../config/clinic';
+import { PrevencionSugerida } from '../Common/PrevencionSugerida';
 import {
   isPublicBookingEnabled,
   minBookingDate,
@@ -99,6 +100,7 @@ function ClinicHeader() {
   );
 }
 
+function InicioCliente(){return <section className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-teal-700 to-teal-500 p-6 text-white shadow-xl"><p className="text-sm font-semibold">Cuidamos a tu mejor amigo</p><h2 className="mt-2 text-3xl font-black">Citas, vacunas y urgencias 24 horas</h2><p className="mt-2 text-teal-50">Agenda sincronizada con la clínica, carnet de prevención y atención cercana en Nezahualcóyotl.</p><div className="mt-5 grid grid-cols-2 gap-3">{[['📅','Agendar cita'],['💉','Vacunas'],['🐾','Mi mascota'],['🚨','Urgencias 24 h']].map(([i,l])=><div key={l} className="rounded-2xl bg-white/15 p-4 backdrop-blur"><span className="text-[28px]">{i}</span><p className="font-bold mt-1">{l}</p></div>)}</div></section>}
 function UrgencyCallBanner() {
   return (
     <section
@@ -228,10 +230,9 @@ export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled })
 
   if (!bookingEnabled) {
     return (
-      <main className="min-h-screen bg-surface px-4 py-10 font-sans">
+      <main className="min-h-screen bg-teal-50 px-4 py-10 font-sans">
         <div className="mx-auto w-full max-w-xl space-y-6">
-          <ClinicHeader />
-          <UrgencyCallBanner />
+          <ClinicHeader /><InicioCliente /><UrgencyCallBanner /><PrevencionSugerida />
           <section className="rounded-2xl bg-surface-container-lowest p-6 text-center shadow">
             <span
               className="material-symbols-outlined text-[40px] text-outline"
@@ -358,10 +359,9 @@ export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled })
   };
 
   return (
-    <main className="min-h-screen bg-surface px-4 py-8 font-sans">
+    <main className="min-h-screen bg-teal-50 px-4 py-8 font-sans">
       <div className="mx-auto w-full max-w-xl space-y-6">
-        <ClinicHeader />
-        <UrgencyCallBanner />
+        <ClinicHeader /><InicioCliente /><UrgencyCallBanner />
 
         {confirmation ? (
           <section
@@ -944,6 +944,7 @@ export const PublicBookingPage: React.FC<PublicBookingPageProps> = ({ enabled })
             · {CLINIC.hours}
           </p>
         </footer>
+      <PrevencionSugerida />
       </div>
     </main>
   );
