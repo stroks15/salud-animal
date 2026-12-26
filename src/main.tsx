@@ -19,7 +19,7 @@ function Root() {
   if (path === '/agendar' || path === '/inicio' || path === '/mi-mascota') {
     return (
       <Suspense fallback={<p style={{ padding: 24 }}>Cargando agenda…</p>}>
-        <PublicBookingPage />
+        <PublicBookingPage ruta={path} />
       </Suspense>
     );
   }
